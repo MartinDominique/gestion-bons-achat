@@ -112,6 +112,16 @@ CREATE POLICY "Authenticated users on non_inventory_items" ON non_inventory_item
   USING (auth.role() = 'authenticated')
   WITH CHECK (auth.role() = 'authenticated');
 
+-- 5. (ajout, même jour) Ancien groupe « Non-Inventaire » des fiches copiées → « Divers »
+--    Le mot apparaissait encore en pastille grise (c'est product_group). L'information
+--    n'est pas perdue: is_non_inventory = true, et la valeur d'origine reste dans
+--    non_inventory_items (via legacy_non_inventory_id). 210 fiches. Appliqué le 2026-11-28.
+UPDATE products SET product_group = 'Divers'
+WHERE product_group = 'Non-Inventaire' AND legacy_non_inventory_id IS NOT NULL;
+--    Retour en arrière:
+--      UPDATE products p SET product_group = n.product_group
+--      FROM non_inventory_items n WHERE n.id = p.legacy_non_inventory_id;
+
 -- ============================================================================
 -- VÉRIFICATIONS (à exécuter après)
 -- ============================================================================
