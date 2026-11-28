@@ -3013,6 +3013,20 @@ un seul relevé combiné, sous un seul nom.
 - [ ] Gestion des marques (renommer, alias, fusionner deux marques)
 - [ ] Ménage Acomba
 
+### 2026-11-28 - ~~Inventaire: suppression de plusieurs produits à la fois (« À classer »)~~ ✅ COMPLETE (2026-11-28)
+Besoin (Martin): en affaires depuis 1995, beaucoup de vieux produits à faire disparaître; aucun bouton dans la liste.
+
+**Implementation completee (2026-11-28):**
+- `supabase/migrations/20261128d_create_deleted_products.sql` — table `deleted_products` (corbeille: copie complète
+  de chaque fiche supprimée, RLS authenticated). **Appliquée** via le MCP Supabase
+- `app/api/products/bulk-delete/route.js` (nouveau) — POST vérification (sans `confirm`) / suppression (`confirm: true`).
+  Ne supprime que les produits **jamais utilisés**: stock à 0, aucun mouvement, aucune ligne de BT / BL / BA, absents
+  des AF, soumissions, factures et dispositions de panneau, pas en attente dans « À commander ». Les autres sont
+  gardés, avec la raison. Copie dans la corbeille AVANT la suppression; liens « As » et fiches Panneau nettoyés
+- `components/InventoryManager.js` v3.24.0 — bouton « Supprimer la sélection… » dans la barre « À classer » +
+  fenêtre de confirmation (liste des supprimés, liste des gardés avec la raison)
+- `app/api/cron/backup/route.ts` v3.5.0 — table `deleted_products` ajoutée
+
 ---
 
 *Document genere le 2026-02-05, mis a jour le 2026-11-28 par Claude AI*

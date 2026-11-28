@@ -1369,6 +1369,14 @@ CRON_SECRET                   # Auth pour cron jobs
     - **Reste:** classer les « à classer »; composant unique « Nouveau produit » (BT/BL, Soumissions, AF); gestion
       des marques; ménage Acomba
 
+49. ~~**Inventaire: suppression de plusieurs produits à la fois**~~ - ✅ COMPLÉTÉ (2026-11-28)
+    - « À classer » → cocher → « Supprimer la sélection… » → vérification serveur → confirmation
+    - `app/api/products/bulk-delete/route.js` (nouveau), `InventoryManager.js` v3.24.0, table `deleted_products`
+      (migration `20261128d`, **appliquée**), backup v3.5.0
+    - **Règle:** la suppression en lot ne touche que les produits **jamais utilisés** (stock 0, aucun mouvement,
+      absents de tous les documents). Un produit qui a servi se supprime un à la fois depuis sa fiche. Toute fiche
+      supprimée en lot est copiée dans `deleted_products` avant d'être retirée
+
 ### À faire (priorité utilisateur)
 6. **Statut soumissions** - Import partiel + changement auto "Acceptée" + ref croisée BA
 7. **Bandeau alertes** - BA orphelins / AF reçus sans livraison (reste Phase 3)

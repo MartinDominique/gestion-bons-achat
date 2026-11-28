@@ -13,9 +13,10 @@
  *              - Une table en erreur ou incomplète ⇒ courriel « INCOMPLET » + HTTP 500 (le workflow
  *                GitHub passe au rouge au lieu d'un faux « succès »)
  *              - Tri par created_at avec repli automatique pour les tables sans cette colonne (ex: settings)
- * @version 3.4.0
+ * @version 3.5.0
  * @date 2026-11-28
  * @changelog
+ *   3.5.0 - Table `deleted_products` ajoutée (corbeille des produits supprimés en lot)
  *   3.4.0 - Tables `product_categories` et `manufacturers` ajoutées (catalogue produits)
  *   3.3.0 - Table `panel_layout_versions` ajoutée (Panneau virtuel: historique de versions)
  *   3.2.0 - Table `panel_layouts` ajoutée (Panneau virtuel: dispositions)
@@ -213,6 +214,7 @@ export async function GET(request: Request) {
       'client_po_items',
       'client_purchase_orders',
       'clients',
+      'deleted_products',          // Corbeille: fiches produit supprimées en lot (copie complète)
       'delivery_note_materials',   // BL - matériaux livrés
       'delivery_notes',            // BL - bons de livraison
       'delivery_slip_items',
