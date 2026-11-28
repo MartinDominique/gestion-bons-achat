@@ -2981,6 +2981,38 @@ un seul relevé combiné, sous un seul nom.
 - [ ] Plus tard, après validation: supprimer `non_inventory_items` (et la retirer du backup)
 - [ ] Étapes suivantes: composant unique « Nouveau produit », catégories à 2 niveaux + marque, ménage Acomba
 
+### 2026-11-28 - ~~Catalogue produits: catégories à 2 niveaux + marques~~ ✅ COMPLETE (2026-11-28)
+Étape 2 du chantier « Catalogue produits ». Catégories, table de marques et préfixes validés par Martin (2026-11-28).
+
+**Implementation completee (2026-11-28):**
+- `supabase/migrations/20261128b_create_product_categories.sql` — tables `product_categories` (2 niveaux: 21 de niveau 1,
+  98 de niveau 2) et `manufacturers` (46 marques, colonne `aliases`), RLS authenticated; colonnes `products.category_id`,
+  `manufacturer_id`, `category_status` (auto / a_valider / manuel), `category_suggestion_id`, `category_alt_id`.
+  `product_group` (ancien groupe Acomba) n'est ni renommé ni modifié. **Appliquée** via le MCP Supabase
+- `supabase/migrations/20261128c_classify_products.sql` — classement initial. **Appliqué**: 5 602 produits classés,
+  1 573 « à classer » (dont 689 avec deux suggestions contradictoires), 1 394 produits avec une marque (dont 123 repris
+  des fiches du Panneau virtuel; aucune contradiction entre les fiches et les règles sur 496 fiches)
+- `lib/catalog/taxonomy.js`, `rules.js`, `classify.js` (+ 14 tests) — catégories de départ, règles (mots-clés de la
+  description, ancien groupe, préfixes de code) et suggestion en JavaScript; `scripts/catalog-sql.mjs` génère le même
+  classement en SQL (une expression à la fois sur toute la table: un CASE de 100 expressions par ligne dépasse 60 s)
+- `app/api/product-categories` (GET avec compteurs), `[id]` (PUT renommer), `app/api/manufacturers` (GET, POST),
+  `app/api/products/classify` (POST: catégorie / marque / suggestions pour plusieurs produits),
+  `app/api/products/search/route.js` (filtres `category`, `manufacturer`, `stocked`, `status` + `mode=filter`)
+- `components/catalog/useCatalog.js`, `CatalogSelects.js`, `CategoryRenamePanel.js` (nouveaux)
+- `components/InventoryManager.js` — filtres Catégorie / Marque / Tenu en stock, bouton « À classer (n) », sélection
+  multiple et classement en lot, « Accepter les suggestions », pastilles catégorie + marque, catégorie et marque dans la
+  fiche. Fix: la quantité en stock n'est plus arrondie à l'entier à la sauvegarde de la fiche
+- `components/inventory/NewProductModal.js` — catégorie et marque obligatoires, avec suggestion automatique
+- `app/(protected)/parametres/page.js` — onglet « Catégories de produits » (renommer seulement)
+- `app/api/cron/backup/route.ts` v3.4.0 — tables `product_categories` et `manufacturers` ajoutées
+
+**Reste:**
+- [ ] Classer les 1 573 produits « à classer » (Inventaire → « À classer »)
+- [ ] Composant unique « Nouveau produit » dans BT/BL, Soumissions et AF (les créations rapides de ces écrans
+      n'exigent pas encore la catégorie ni la marque: leurs produits arrivent dans « À classer »)
+- [ ] Gestion des marques (renommer, alias, fusionner deux marques)
+- [ ] Ménage Acomba
+
 ---
 
 *Document genere le 2026-02-05, mis a jour le 2026-11-28 par Claude AI*

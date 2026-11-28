@@ -8,9 +8,10 @@
  *              - Badge visuel Inventaire vs Non-inventaire
  *              - En main (stock_qty), En commande (AF), Réservé (BT/BL)
  *              - Modal unifié : Édition + Historique mouvements + Historique prix
- * @version 3.22.0
+ * @version 3.23.0
  * @date 2026-11-28
  * @changelog
+ *   3.23.0 - Catalogue: filtres Catégorie / Marque / Tenu en stock, bouton « À classer (n) » avec sélection multiple et classement en lot (catégorie, marque, « Accepter les suggestions »), pastilles catégorie + marque sur les lignes, catégorie et marque dans la fiche. Fix: la quantité en stock n'est plus arrondie à l'entier à la sauvegarde (1,83 restait 1)
  *   3.22.0 - Bouton « Nouveau produit » dans la barre d'outils (fenêtre components/inventory/NewProductModal.js): code, unité, description, fournisseur, coûtant CAD/USD, vendant, quantité de départ, « Tenu en stock »
  *   3.21.0 - Un seul type de produit: fin des deux listes; case « Tenu en stock » dans la fiche (décochée = « Commande spéciale »), pastilles et compteurs selon cet attribut; plus aucune lecture de non_inventory_items
  *   3.20.0 - Panneau virtuel (PR 1): case « Panneau virtuel » dans la fiche (activation immédiate, décocher
@@ -120,6 +121,8 @@ import AssociatedItemsButton from './associations/AssociatedItemsButton';
 import ProductAssociationsPanel from './associations/ProductAssociationsPanel';
 import ProductMergeModal from './inventory/ProductMergeModal';
 import NewProductModal from './inventory/NewProductModal';
+import { useCatalog } from './catalog/useCatalog';
+import { CategorySelect, BrandSelect } from './catalog/CatalogSelects';
 import PanelSpecPanel from './panel/PanelSpecPanel';
 import { STOCKED_FIELD_LABEL, STOCKED_LABEL, SPECIAL_ORDER_LABEL, NEW_PRODUCT_LABEL, stockKindLabel } from '../lib/constants/productStock';
 import CostPriceField, { useExchangeRate, UsdBadge } from './currency/CostPriceField';
@@ -128,7 +131,7 @@ import {
   Search, Package, Edit, DollarSign, Filter, X,
   ChevronDown, Save, AlertCircle, TrendingUp, TrendingDown,
   Eye, Plus, Trash2, RotateCcw, Upload, ShoppingCart, Clock,
-  History, ArrowDownCircle, ArrowUpCircle, Loader2, FolderOpen, List, Link2, GitMerge, Ruler
+  History, ArrowDownCircle, ArrowUpCircle, Loader2, FolderOpen, List, Link2, GitMerge, Ruler, Tags, Check
 } from 'lucide-react';
 
 export default function InventoryManager() {
@@ -175,6 +178,9 @@ export default function InventoryManager() {
     stock_qty: '',
     // Tenu en stock (false = commande spéciale, ancien « non-inventaire »)
     stocked: true,
+    // Catalogue
+    category_id: null,
+    manufacturer_id: null,
     // Achat en devise américaine — cost_price reste toujours en CAD
     purchase_currency: CURRENCY_CAD,
     cost_price_usd: '',
@@ -186,6 +192,17 @@ export default function InventoryManager() {
   const [marginPercent, setMarginPercent] = useState('');
   // Fenêtre « Nouveau produit »
   const [showNewProduct, setShowNewProduct] = useState(false);
+
+  // ===== Catalogue: catégories, marques, filtres et classement en lot =====
+  const catalog = useCatalog();
+  // category: id | null · manufacturer: id | 'none' | '' · stocked: '' | 'yes' | 'no' · todo: produits à classer
+  const EMPTY_CAT_FILTER = { category: null, manufacturer: '', stocked: '', todo: false };
+  const [catFilter, setCatFilter] = useState(EMPTY_CAT_FILTER);
+  const catFilterRef = useRef(EMPTY_CAT_FILTER);
+  const [selectedCodes, setSelectedCodes] = useState(() => new Set());
+  const [bulkCategory, setBulkCategory] = useState(null);
+  const [bulkBrand, setBulkBrand] = useState(undefined);   // undefined = ne pas toucher, null = aucune marque
+  const [classifying, setClassifying] = useState(false);
   const [modalTab, setModalTab] = useState('edit'); // 'edit', 'history', 'prices', 'associations', 'panel'
 
   // Panneau virtuel: statut par code ('ok' | 'missing' | 'inactive'), filtre de liste, état de la fiche
@@ -304,9 +321,13 @@ export default function InventoryManager() {
     // Si moins de 2 caractères, revenir à idle
     if (searchTerm.length < 2) {
       if (loadMode === 'search') {
-        setDisplayItems([]);
-        setLoadMode('idle');
-        setItemCount({ products: 0, nonInventory: 0 });
+        if (catFilterActive(catFilterRef.current)) {
+          loadCatalogFiltered(catFilterRef.current);
+        } else {
+          setDisplayItems([]);
+          setLoadMode('idle');
+          setItemCount({ products: 0, nonInventory: 0 });
+        }
       }
       return;
     }
@@ -337,12 +358,124 @@ export default function InventoryManager() {
     }
   };
 
+  // ===== FILTRES DU CATALOGUE (catégorie, marque, tenu en stock, à classer) =====
+  const catFilterActive = (flt) => !!(flt.category || flt.manufacturer || flt.stocked || flt.todo);
+
+  const catalogQuery = (flt) => {
+    let query = '';
+    if (flt.category) query += `&category=${flt.category}`;
+    if (flt.manufacturer) query += `&manufacturer=${flt.manufacturer}`;
+    if (flt.stocked) query += `&stocked=${flt.stocked}`;
+    if (flt.todo) query += '&status=a_valider';
+    return query;
+  };
+
+  // Même filtre appliqué aux listes déjà chargées (« Charger tout », par groupe, doublons…)
+  const matchesCatFilter = (item) => {
+    const flt = catFilter;
+    if (flt.category) {
+      const cat = catalog.byId.get(item.category_id);
+      if (!cat || (cat.id !== flt.category && cat.parent_id !== flt.category)) return false;
+    }
+    if (flt.manufacturer === 'none' && item.manufacturer_id != null) return false;
+    if (flt.manufacturer && flt.manufacturer !== 'none' && item.manufacturer_id !== flt.manufacturer) return false;
+    if (flt.stocked === 'yes' && item.is_non_inventory) return false;
+    if (flt.stocked === 'no' && !item.is_non_inventory) return false;
+    if (flt.todo && item.category_status !== 'a_valider') return false;
+    return true;
+  };
+
+  const loadCatalogFiltered = async (flt) => {
+    try {
+      setLoading(true);
+      loadQuantities();
+      const response = await fetch(`/api/products/search?mode=filter${catalogQuery(flt)}`, { cache: 'no-store' });
+      const result = await response.json();
+      if (!result.success) throw new Error(result.error || 'Erreur');
+      setDisplayItems(result.data);
+      setLoadMode('catalog');
+      setSelectedLoadGroup('');
+      setItemCount({
+        products: result.data.filter(i => !i.is_non_inventory).length,
+        nonInventory: result.data.filter(i => !!i.is_non_inventory).length,
+      });
+      if (result.truncated) showToast('Liste limitée aux 3000 premiers produits: ajoutez un filtre', 'error');
+    } catch (error) {
+      console.error('Erreur filtre catalogue:', error);
+      showToast('Erreur lors du chargement des produits filtrés', 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const changeCatFilter = (patch) => {
+    const next = { ...catFilterRef.current, ...patch };
+    catFilterRef.current = next;
+    setCatFilter(next);
+    setSelectedCodes(new Set());
+    if (searchTerm.length >= 2) {
+      performSearch(searchTerm);                       // recherche + filtres, côté serveur
+    } else if (catFilterActive(next)) {
+      if (loadMode === 'idle' || loadMode === 'catalog') loadCatalogFiltered(next);
+    } else if (loadMode === 'catalog') {
+      clearResults();
+    }
+  };
+
+  // ===== CLASSEMENT (un produit ou plusieurs) =====
+  const applyClassification = async (codes, payload) => {
+    if (!codes || codes.length === 0) return false;
+    try {
+      setClassifying(true);
+      const response = await fetch('/api/products/classify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ codes, ...payload }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.error || 'Erreur');
+      const byCode = new Map((result.data || []).map((row) => [row.product_id, row]));
+      setDisplayItems(prev => prev.map(item => (byCode.has(item.product_id) ? { ...item, ...byCode.get(item.product_id) } : item)));
+      setSelectedCodes(new Set());
+      catalog.reload();
+      const skipped = result.skipped ? ` (${result.skipped} sans suggestion, laissés tels quels)` : '';
+      showToast(`${result.updated} produit(s) classé(s)${skipped}`, 'success');
+      return true;
+    } catch (error) {
+      console.error('Erreur classement:', error);
+      showToast(error.message || 'Le classement n\'a pas été enregistré', 'error');
+      return false;
+    } finally {
+      setClassifying(false);
+    }
+  };
+
+  const toggleSelected = (code) => {
+    setSelectedCodes(prev => {
+      const next = new Set(prev);
+      if (next.has(code)) next.delete(code); else next.add(code);
+      return next;
+    });
+  };
+
+  const applyBulk = async () => {
+    const payload = {};
+    if (bulkCategory) payload.category_id = bulkCategory;
+    if (bulkBrand !== undefined) payload.manufacturer_id = bulkBrand;
+    if (Object.keys(payload).length === 0) {
+      showToast('Choisissez une catégorie ou une marque à appliquer', 'error');
+      return;
+    }
+    const ok = await applyClassification([...selectedCodes], payload);
+    if (ok) { setBulkCategory(null); setBulkBrand(undefined); }
+  };
+
   // ===== RECHERCHE SERVEUR =====
   const performSearch = async (term) => {
     try {
       setSearchLoading(true);
       loadQuantities(); // Rafraîchir en commande/réservé (peut avoir changé depuis le montage)
-      const response = await fetch(`/api/products/search?mode=search&search=${encodeURIComponent(term)}`);
+      const response = await fetch(`/api/products/search?mode=search&search=${encodeURIComponent(term)}${catalogQuery(catFilterRef.current)}`);
       const result = await response.json();
 
       if (result.success) {
@@ -524,6 +657,7 @@ export default function InventoryManager() {
     setLoadMode('idle');
     setSelectedLoadGroup('');
     setItemCount({ products: 0, nonInventory: 0 });
+    setSelectedCodes(new Set());
   };
 
   // ===== CHARGER QUANTITÉS (en commande + réservé + détail par doc) =====
@@ -739,6 +873,8 @@ export default function InventoryManager() {
       selling_price: item.selling_price?.toString() || '',
       stock_qty: item.stock_qty?.toString() || '',
       stocked: !item.is_non_inventory,
+      category_id: item.category_id ?? null,
+      manufacturer_id: item.manufacturer_id ?? null,
       purchase_currency: item.purchase_currency === CURRENCY_USD ? CURRENCY_USD : CURRENCY_CAD,
       cost_price_usd: item.cost_price_usd != null ? item.cost_price_usd.toString() : '',
       fx_rate_used: item.fx_rate_used ?? null,
@@ -776,6 +912,8 @@ export default function InventoryManager() {
       selling_price: '',
       stock_qty: '',
       stocked: true,
+      category_id: null,
+      manufacturer_id: null,
       purchase_currency: CURRENCY_CAD,
       cost_price_usd: '',
       fx_rate_used: null,
@@ -825,7 +963,7 @@ export default function InventoryManager() {
         supplier: editForm.supplier.trim() || null,
         cost_price: parseFloat(editForm.cost_price) || 0,
         selling_price: parseFloat(editForm.selling_price) || 0,
-        stock_qty: parseInt(editForm.stock_qty) || 0,
+        stock_qty: parseFloat(editForm.stock_qty) || 0,
       };
 
       // Price shift: décaler l'historique si le prix change
@@ -849,7 +987,7 @@ export default function InventoryManager() {
       const changes = [];
       const oldCost = parseFloat(editingItem.cost_price) || 0;
       const oldSelling = parseFloat(editingItem.selling_price) || 0;
-      const oldQty = parseInt(editingItem.stock_qty) || 0;
+      const oldQty = parseFloat(editingItem.stock_qty) || 0;
       const oldDescription = editingItem.description || '';
       const oldSupplier = editingItem.supplier || '';
       const oldUnit = editingItem.unit || '';
@@ -882,6 +1020,19 @@ export default function InventoryManager() {
       }
       if (updates.stock_qty !== oldQty) {
         changes.push(`Quantité: ${oldQty} → ${updates.stock_qty}`);
+      }
+
+      // Catégorie et marque (choisies à la main: le classement automatique n'y touchera plus)
+      if ((editForm.category_id ?? null) !== (editingItem.category_id ?? null) && editForm.category_id != null) {
+        updates.category_id = editForm.category_id;
+        updates.category_status = catalog.isUnclassified(editForm.category_id) ? 'a_valider' : 'manuel';
+        updates.category_suggestion_id = null;
+        updates.category_alt_id = null;
+        changes.push(`Catégorie: "${catalog.categoryLabel(editingItem.category_id, { full: true })}" → "${catalog.categoryLabel(editForm.category_id, { full: true })}"`);
+      }
+      if ((editForm.manufacturer_id ?? null) !== (editingItem.manufacturer_id ?? null)) {
+        updates.manufacturer_id = editForm.manufacturer_id ?? null;
+        changes.push(`Marque: "${catalog.brandName(editingItem.manufacturer_id)}" → "${catalog.brandName(editForm.manufacturer_id)}"`);
       }
 
       // Tenu en stock oui / non: simple attribut de la fiche (aucun effet sur le calcul du stock)
@@ -949,6 +1100,7 @@ export default function InventoryManager() {
       // Mettre à jour localement dans displayItems
       if (data && data.length > 0) {
         const updatedItem = { ...data[0], _source: editingItem._source };
+        if ('category_id' in updates || 'manufacturer_id' in updates) catalog.reload();
 
         setDisplayItems(prev =>
           prev.map(item =>
@@ -1087,7 +1239,8 @@ export default function InventoryManager() {
   }[type] || type || '');
 
   // Liste affichée, après le filtre « Panneau virtuel »
-  const visibleItems = panelFilter ? displayItems.filter(matchesPanelFilter) : displayItems;
+  const catFiltering = catFilterActive(catFilter);
+  const visibleItems = displayItems.filter(item => (!panelFilter || matchesPanelFilter(item)) && (!catFiltering || matchesCatFilter(item)));
 
   // ===== LABEL DU MODE ACTIF =====
   const getModeLabel = () => {
@@ -1098,6 +1251,8 @@ export default function InventoryManager() {
         return 'Tous les produits';
       case 'group':
         return `Groupe: ${selectedLoadGroup}`;
+      case 'catalog':
+        return catFilter.todo ? 'Produits à classer' : 'Produits filtrés';
       case 'duplicates':
         return 'Doublons (codes semblables)';
       case 'reserved':
@@ -1290,6 +1445,86 @@ export default function InventoryManager() {
         </div>
 
         {/* Indicateur du mode actif + compteurs */}
+        {/* Filtres du catalogue */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <CategorySelect
+            value={catFilter.category}
+            onChange={(id) => changeCatFilter({ category: id })}
+            placeholder="Catégorie: toutes"
+            allowTop
+            includeUnclassified={false}
+          />
+          <BrandSelect
+            value={catFilter.manufacturer === '' ? undefined : catFilter.manufacturer === 'none' ? null : catFilter.manufacturer}
+            onChange={(id) => changeCatFilter({ manufacturer: id === undefined ? '' : id === null ? 'none' : id })}
+            placeholder="Marque: toutes"
+            noneLabel="Sans marque"
+            allowCreate={false}
+          />
+          <select
+            value={catFilter.stocked}
+            onChange={(e) => changeCatFilter({ stocked: e.target.value })}
+            className="w-full min-h-[44px] rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 shadow-sm px-3 py-2 text-sm"
+          >
+            <option value="">{STOCKED_FIELD_LABEL}: tous</option>
+            <option value="yes">{STOCKED_LABEL}</option>
+            <option value="no">{SPECIAL_ORDER_LABEL}</option>
+          </select>
+          <button
+            type="button"
+            onClick={() => changeCatFilter({ todo: !catFilter.todo })}
+            className={`min-h-[44px] px-4 rounded-lg text-sm font-medium border flex items-center justify-center gap-2 ${
+              catFilter.todo
+                ? 'bg-amber-500 border-amber-600 text-white'
+                : 'bg-amber-50 dark:bg-amber-900/30 border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/50'
+            }`}
+            title="Produits que le classement automatique n'a pas pu classer avec certitude"
+          >
+            <Tags className="w-4 h-4" />
+            À classer ({catalog.toReview})
+          </button>
+        </div>
+
+        {/* Classement en lot (mode « À classer ») */}
+        {catFilter.todo && loadMode !== 'idle' && (
+          <div className="rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/20 p-3 space-y-3">
+            <div className="flex flex-wrap items-center gap-2 text-sm text-amber-900 dark:text-amber-200">
+              <span className="font-medium">{selectedCodes.size} sélectionné(s)</span>
+              <button type="button" className="underline min-h-[44px] px-2"
+                onClick={() => setSelectedCodes(new Set(visibleItems.map(i => i.product_id)))}>
+                Tout sélectionner ({visibleItems.length})
+              </button>
+              {selectedCodes.size > 0 && (
+                <button type="button" className="underline min-h-[44px] px-2" onClick={() => setSelectedCodes(new Set())}>
+                  Aucun
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <CategorySelect value={bulkCategory} onChange={setBulkCategory} placeholder="Catégorie à appliquer…" includeUnclassified={false} />
+              <BrandSelect value={bulkBrand} onChange={(id) => setBulkBrand(id)} placeholder="Marque: ne pas changer" />
+              <button
+                type="button"
+                onClick={applyBulk}
+                disabled={classifying || selectedCodes.size === 0}
+                className="min-h-[44px] px-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium disabled:opacity-50 flex items-center justify-center gap-2"
+              >
+                {classifying ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+                Appliquer à la sélection
+              </button>
+              <button
+                type="button"
+                onClick={() => applyClassification([...selectedCodes], { accept: 'suggestion' })}
+                disabled={classifying || selectedCodes.size === 0}
+                className="min-h-[44px] px-4 rounded-lg border border-amber-400 dark:border-amber-600 text-amber-900 dark:text-amber-200 text-sm font-medium disabled:opacity-50 hover:bg-amber-100 dark:hover:bg-amber-900/40"
+                title="Chaque produit sélectionné prend sa propre suggestion (selon la description)"
+              >
+                Accepter les suggestions
+              </button>
+            </div>
+          </div>
+        )}
+
         {loadMode !== 'idle' && (
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <span className="text-sm text-gray-600 dark:text-gray-400 font-medium">
@@ -1302,7 +1537,7 @@ export default function InventoryManager() {
               {itemCount.nonInventory} commande spéciale
             </span>
             <span className="text-xs text-gray-500">
-              ({panelFilter ? `${visibleItems.length} affichés sur ${displayItems.length}` : `${displayItems.length} total`})
+              ({(panelFilter || catFiltering) && visibleItems.length !== displayItems.length ? `${visibleItems.length} affichés sur ${displayItems.length}` : `${displayItems.length} total`})
             </span>
           </div>
         )}
@@ -1367,15 +1602,42 @@ export default function InventoryManager() {
                   >
                     <div className="flex justify-between items-start">
 
+                      {catFilter.todo && (
+                        <label
+                          className="min-h-[44px] min-w-[44px] flex items-center justify-center -ml-2 mr-1 cursor-pointer"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={selectedCodes.has(item.product_id)}
+                            onChange={() => toggleSelected(item.product_id)}
+                            className="h-5 w-5 rounded border-gray-300 dark:border-gray-600 text-blue-600"
+                            aria-label={`Sélectionner ${item.product_id}`}
+                          />
+                        </label>
+                      )}
+
                       {/* Informations produit */}
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center space-x-2 mb-1 flex-wrap gap-y-1">
                           <span className="bg-blue-100 dark:bg-blue-900/40 text-blue-800 dark:text-blue-200 px-2 py-1 rounded text-xs font-mono">
                             {item.product_id}
                           </span>
-                          {item.product_group && (
-                            <span className="bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400 px-2 py-1 rounded text-xs">
-                              {item.product_group}
+                          {item.category_id != null && (
+                            <span
+                              className={`px-2 py-1 rounded text-xs ${
+                                catalog.isUnclassified(item.category_id)
+                                  ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-200'
+                                  : 'bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300'
+                              }`}
+                              title={catalog.categoryLabel(item.category_id, { full: true })}
+                            >
+                              {catalog.categoryLabel(item.category_id) || '…'}
+                            </span>
+                          )}
+                          {item.manufacturer_id != null && (
+                            <span className="bg-sky-50 dark:bg-sky-900/30 text-sky-700 dark:text-sky-300 border border-sky-200 dark:border-sky-800 px-2 py-0.5 rounded text-xs">
+                              {catalog.brandName(item.manufacturer_id)}
                             </span>
                           )}
                           {/* Badge source — toujours visible */}
@@ -1436,7 +1698,30 @@ export default function InventoryManager() {
                         <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-600 dark:text-gray-400">
                           {item.unit && <span>Unité: {item.unit}</span>}
                           {item.supplier && <span>Dern. fourn.: {item.supplier}</span>}
+                          {item.product_group && <span title="Ancien groupe (historique)">Anc. groupe: {item.product_group}</span>}
                         </div>
+
+                        {/* Suggestions de classement: un tap = catégorie choisie */}
+                        {item.category_status === 'a_valider' && (item.category_suggestion_id != null || item.category_alt_id != null) && (
+                          <div className="flex flex-wrap items-center gap-2 mt-2" onClick={(e) => e.stopPropagation()}>
+                            <span className="text-xs text-amber-700 dark:text-amber-300">Suggestions:</span>
+                            {[['selon la description', item.category_suggestion_id], ['selon l\'ancien groupe', item.category_alt_id]]
+                              .filter(([, id]) => id != null)
+                              .map(([why, id]) => (
+                                <button
+                                  key={why}
+                                  type="button"
+                                  disabled={classifying}
+                                  onClick={() => applyClassification([item.product_id], { category_id: id })}
+                                  title={`${catalog.categoryLabel(id, { full: true })} — ${why}`}
+                                  className="min-h-[44px] px-3 rounded-lg border border-amber-400 dark:border-amber-600 bg-white dark:bg-gray-800 text-xs font-medium text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/40 disabled:opacity-50 text-left"
+                                >
+                                  {catalog.categoryLabel(id, { full: true })}
+                                  <span className="block text-[10px] font-normal opacity-70">{why}</span>
+                                </button>
+                              ))}
+                          </div>
+                        )}
                       </div>
 
                       {/* Quantités */}
@@ -1674,6 +1959,45 @@ export default function InventoryManager() {
                       placeholder="Description du produit"
                     />
                   </div>
+
+                  {/* Catégorie + marque */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                        Catégorie
+                      </label>
+                      <CategorySelect
+                        value={editForm.category_id}
+                        onChange={(id) => setEditForm(prev => ({ ...prev, category_id: id }))}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">
+                        Marque (fabricant)
+                      </label>
+                      <BrandSelect
+                        value={editForm.manufacturer_id ?? undefined}
+                        onChange={(id) => setEditForm(prev => ({ ...prev, manufacturer_id: id ?? null }))}
+                        placeholder="Aucune marque / inconnue"
+                        allowNone={false}
+                      />
+                    </div>
+                  </div>
+                  {editingItem.category_status === 'a_valider' && (editingItem.category_suggestion_id != null || editingItem.category_alt_id != null) && (
+                    <div className="flex flex-wrap items-center gap-2 -mt-1">
+                      <span className="text-xs text-amber-700 dark:text-amber-300">Suggestions:</span>
+                      {[editingItem.category_suggestion_id, editingItem.category_alt_id].filter((id) => id != null).map((id) => (
+                        <button
+                          key={id}
+                          type="button"
+                          onClick={() => setEditForm(prev => ({ ...prev, category_id: id }))}
+                          className="min-h-[44px] px-3 rounded-lg border border-amber-400 dark:border-amber-600 text-xs font-medium text-amber-900 dark:text-amber-200 hover:bg-amber-100 dark:hover:bg-amber-900/40"
+                        >
+                          {catalog.categoryLabel(id, { full: true })}
+                        </button>
+                      ))}
+                    </div>
+                  )}
 
                   <div>
                     <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">

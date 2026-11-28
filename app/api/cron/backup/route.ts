@@ -13,9 +13,10 @@
  *              - Une table en erreur ou incomplète ⇒ courriel « INCOMPLET » + HTTP 500 (le workflow
  *                GitHub passe au rouge au lieu d'un faux « succès »)
  *              - Tri par created_at avec repli automatique pour les tables sans cette colonne (ex: settings)
- * @version 3.3.0
- * @date 2026-11-26
+ * @version 3.4.0
+ * @date 2026-11-28
  * @changelog
+ *   3.4.0 - Tables `product_categories` et `manufacturers` ajoutées (catalogue produits)
  *   3.3.0 - Table `panel_layout_versions` ajoutée (Panneau virtuel: historique de versions)
  *   3.2.0 - Table `panel_layouts` ajoutée (Panneau virtuel: dispositions)
  *   3.1.0 - Table `panel_specs` ajoutée (Panneau virtuel); tables `quotes` et `quote_items` retirées
@@ -220,12 +221,14 @@ export async function GET(request: Request) {
       'items_to_order',            // Liste À Commander (réapprovisionnement)
       'invoice_payments',          // Paiements de factures (état de compte)
       'invoices',                  // Factures
-      'non_inventory_items',
+      'manufacturers',             // Marques (fabricants) des produits
+      'non_inventory_items',       // Ancienne table (fusionnée dans products le 2026-11-28), gardée en filet
       'notes',                     // Système de notes (page d'ouverture)
       'panel_layout_versions',     // Panneau virtuel: historique de versions des dispositions
       'panel_layouts',             // Panneau virtuel: dispositions (pièces en JSONB)
       'panel_specs',               // Panneau virtuel: fiches techniques (composants + boîtiers)
       'product_associations',      // Items associés (« As »), sens unique parent → enfant
+      'product_categories',        // Catégories de produits à 2 niveaux
       'products',                  // Inventaire (produits)
       'purchase_order_files',
       'purchase_orders',           // BA clients — colonne `files` (PDF base64) EXCLUE, voir EXCLUDED_COLUMNS

@@ -11,9 +11,10 @@
  *              - Ne modifie JAMAIS une fiche existante
  *              Premier morceau du composant unique « Nouveau produit » (étape 2 du
  *              chantier Catalogue produits): à réutiliser dans BT/BL, Soumissions et AF.
- * @version 1.0.0
+ * @version 1.1.0
  * @date 2026-11-28
  * @changelog
+ *   1.1.0 - Catégorie et marque obligatoires, avec suggestion automatique selon le code et la description (un tap pour l'accepter); « À classer » et « Aucune marque / inconnue » permis
  *   1.0.0 - Version initiale
  */
 'use client';
@@ -27,6 +28,9 @@ import { normalizeSearchKey } from '../../lib/utils/productSearch';
 import { CURRENCY_CAD, CURRENCY_USD, safeCurrencyUpdates } from '../../lib/utils/currency';
 import CostPriceField, { useExchangeRate } from '../currency/CostPriceField';
 import { STOCKED_FIELD_LABEL, SPECIAL_ORDER_LABEL, NEW_PRODUCT_LABEL } from '../../lib/constants/productStock';
+import { classifyProduct } from '../../lib/catalog/classify';
+import { useCatalog } from '../catalog/useCatalog';
+import { CategorySelect, BrandSelect } from '../catalog/CatalogSelects';
 
 const MARGINS = [27, 30, 35];
 const escapeLike = (value) => String(value).replace(/[\\%_]/g, (c) => `\\${c}`);
@@ -42,6 +46,8 @@ const EMPTY = {
   stocked: true,
   purchase_currency: CURRENCY_CAD,
   cost_price_usd: '',
+  category_id: null,          // obligatoire (« À classer » permis)
+  manufacturer_id: undefined, // obligatoire: une marque, ou null = « Aucune marque / inconnue »
 };
 
 const inputClass =
@@ -61,6 +67,14 @@ export default function NewProductModal({ onClose, onCreated, userLabel = 'utili
   const [similar, setSimilar] = useState(null); // codes semblables à confirmer
   const [mounted, setMounted] = useState(false);
   const exchange = useExchangeRate();
+  const catalog = useCatalog();
+
+  // Suggestions automatiques selon le code et la description (mêmes règles que le classement initial)
+  const suggestion = classifyProduct({ product_id: form.code, description: form.description });
+  const suggestedCategory = suggestion.category && suggestion.confidence !== 'none' ? catalog.findBySlug(suggestion.category) : null;
+  const suggestedBrand = suggestion.brand?.manufacturer
+    ? catalog.brands.find((b) => b.name === suggestion.brand.manufacturer) || null
+    : null;
 
   useEffect(() => { setMounted(true); }, []);
 
@@ -97,6 +111,14 @@ export default function NewProductModal({ onClose, onCreated, userLabel = 'utili
     }
     if (form.selling_price === '' || isNaN(parseFloat(form.selling_price))) {
       setError('Le prix vendant est requis (mettre 0 s\'il n\'est pas connu).');
+      return;
+    }
+    if (form.category_id == null) {
+      setError('Choisissez une catégorie (ou « À classer » si vous ne savez pas).');
+      return;
+    }
+    if (form.manufacturer_id === undefined) {
+      setError('Choisissez une marque (ou « Aucune marque / inconnue »).');
       return;
     }
     const qty = parseFloat(form.stock_qty) || 0;
@@ -143,6 +165,9 @@ export default function NewProductModal({ onClose, onCreated, userLabel = 'utili
         stock_qty: qty,
         product_group: 'Divers',
         is_non_inventory: !form.stocked,
+        category_id: form.category_id,
+        category_status: catalog.isUnclassified(form.category_id) ? 'a_valider' : 'manuel',
+        manufacturer_id: form.manufacturer_id ?? null,
         price_updated_at: new Date().toISOString(),
         ...(await safeCurrencyUpdates(supabase, {
           currency: form.purchase_currency,
@@ -178,6 +203,7 @@ export default function NewProductModal({ onClose, onCreated, userLabel = 'utili
         if (mvtErr) console.error('Mouvement de création non enregistré:', mvtErr.message);
       }
 
+      catalog.reload();
       onCreated(created);
     } catch (err) {
       console.error('Erreur création produit:', err);
@@ -246,6 +272,35 @@ export default function NewProductModal({ onClose, onCreated, userLabel = 'utili
               spellCheck={true}
               className={`${inputClass} uppercase`}
             />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className={labelClass}>Catégorie *</label>
+              <CategorySelect value={form.category_id} onChange={(id) => set({ category_id: id })} />
+              {suggestedCategory && suggestedCategory.id !== form.category_id && (
+                <button
+                  type="button"
+                  onClick={() => set({ category_id: suggestedCategory.id })}
+                  className="mt-2 w-full min-h-[44px] px-3 rounded-lg border border-amber-400 dark:border-amber-600 text-xs font-medium text-amber-900 dark:text-amber-200 hover:bg-amber-50 dark:hover:bg-amber-900/30 text-left"
+                >
+                  Suggestion: {catalog.categoryLabel(suggestedCategory.id, { full: true })}
+                </button>
+              )}
+            </div>
+            <div>
+              <label className={labelClass}>Marque (fabricant) *</label>
+              <BrandSelect value={form.manufacturer_id} onChange={(id) => set({ manufacturer_id: id })} />
+              {suggestedBrand && suggestedBrand.id !== form.manufacturer_id && (
+                <button
+                  type="button"
+                  onClick={() => set({ manufacturer_id: suggestedBrand.id })}
+                  className="mt-2 w-full min-h-[44px] px-3 rounded-lg border border-amber-400 dark:border-amber-600 text-xs font-medium text-amber-900 dark:text-amber-200 hover:bg-amber-50 dark:hover:bg-amber-900/30 text-left"
+                >
+                  Suggestion: {suggestedBrand.name}
+                </button>
+              )}
+            </div>
           </div>
 
           <div>

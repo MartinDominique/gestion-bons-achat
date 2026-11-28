@@ -5,9 +5,10 @@
  *              - Section Taux & Tarifs horaires (taux régulier, 1.5x, 2x, augmentation)
  *              - Section Facturation (numéros taxes, taux TPS/TVQ, conditions, N° facture)
  *              - Section Sauvegarde & Restauration (procédure + lien vers /admin/restore)
- * @version 2.9.0
- * @date 2026-11-10
+ * @version 2.10.0
+ * @date 2026-11-28
  * @changelog
+ *   2.10.0 - Onglets « Général » / « Catégories de produits » (renommer une catégorie: components/catalog/CategoryRenamePanel.js)
  *   2.9.0 - Section Facturation: case « Permettre la suppression d'un paiement depuis la fenêtre
  *           Paiements (onglet Factures) » (allow_payment_delete_from_invoices, décochée par défaut);
  *           avertissement affiché si la migration SQL n'est pas passée (warning serveur)
@@ -33,8 +34,10 @@ import { useState, useEffect, useCallback } from 'react';
 import { Sun, Moon, Monitor, DollarSign, FileText, Save, RefreshCw, AlertTriangle, Database, Download, Upload, Mail } from 'lucide-react';
 import { effectiveUsdToCadRate, formatRate, formatRateDate } from '../../../lib/utils/currency';
 import { PAYMENT_TERMS, DEFAULT_PAYMENT_TERMS } from '../../../lib/constants/paymentTerms';
+import CategoryRenamePanel from '../../../components/catalog/CategoryRenamePanel';
 
 export default function ParametresPage() {
+  const [tab, setTab] = useState('general'); // 'general' | 'categories'
   const { theme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
 
@@ -181,6 +184,29 @@ export default function ParametresPage() {
         )}
       </div>
 
+      {/* Onglets */}
+      <div className="flex flex-wrap gap-2 border-b border-gray-200 dark:border-gray-700" role="tablist">
+        {[['general', 'Général'], ['categories', 'Catégories de produits']].map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={tab === key}
+            onClick={() => setTab(key)}
+            className={`min-h-[44px] px-4 text-sm font-medium border-b-2 -mb-px ${
+              tab === key
+                ? 'border-blue-600 text-blue-700 dark:text-blue-300'
+                : 'border-transparent text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200'
+            }`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'categories' && <CategoryRenamePanel />}
+
+      {tab === 'general' && (<>
       {/* Messages */}
       {error && (
         <div className="bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-700 text-red-700 dark:text-red-300 px-4 py-3 rounded-lg flex items-center gap-2">
@@ -911,6 +937,7 @@ export default function ParametresPage() {
           </button>
         </div>
       )}
+      </>)}
     </div>
   );
 }
