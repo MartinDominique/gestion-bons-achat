@@ -8,9 +8,10 @@
  *              - Badge visuel Inventaire vs Non-inventaire
  *              - En main (stock_qty), En commande (AF), Réservé (BT/BL)
  *              - Modal unifié : Édition + Historique mouvements + Historique prix
- * @version 3.23.0
+ * @version 3.24.0
  * @date 2026-11-28
  * @changelog
+ *   3.24.0 - « À classer »: bouton « Supprimer la sélection… » (vérification serveur, fenêtre de confirmation: supprimés / gardés avec la raison; seuls les produits jamais utilisés sont supprimés, copie gardée dans deleted_products)
  *   3.23.0 - Catalogue: filtres Catégorie / Marque / Tenu en stock, bouton « À classer (n) » avec sélection multiple et classement en lot (catégorie, marque, « Accepter les suggestions »), pastilles catégorie + marque sur les lignes, catégorie et marque dans la fiche. Fix: la quantité en stock n'est plus arrondie à l'entier à la sauvegarde (1,83 restait 1)
  *   3.22.0 - Bouton « Nouveau produit » dans la barre d'outils (fenêtre components/inventory/NewProductModal.js): code, unité, description, fournisseur, coûtant CAD/USD, vendant, quantité de départ, « Tenu en stock »
  *   3.21.0 - Un seul type de produit: fin des deux listes; case « Tenu en stock » dans la fiche (décochée = « Commande spéciale »), pastilles et compteurs selon cet attribut; plus aucune lecture de non_inventory_items
@@ -203,6 +204,8 @@ export default function InventoryManager() {
   const [bulkCategory, setBulkCategory] = useState(null);
   const [bulkBrand, setBulkBrand] = useState(undefined);   // undefined = ne pas toucher, null = aucune marque
   const [classifying, setClassifying] = useState(false);
+  // Suppression en lot: { loading, data: { deletable, kept, missing }, deleting, error }
+  const [bulkDelete, setBulkDelete] = useState(null);
   const [modalTab, setModalTab] = useState('edit'); // 'edit', 'history', 'prices', 'associations', 'panel'
 
   // Panneau virtuel: statut par code ('ok' | 'missing' | 'inactive'), filtre de liste, état de la fiche
@@ -447,6 +450,52 @@ export default function InventoryManager() {
       return false;
     } finally {
       setClassifying(false);
+    }
+  };
+
+  // ===== SUPPRESSION EN LOT (toujours vérifiée par le serveur, puis confirmée) =====
+  const openBulkDelete = async () => {
+    const codes = [...selectedCodes];
+    if (codes.length === 0) return;
+    setBulkDelete({ loading: true, data: null, deleting: false, error: '' });
+    try {
+      const response = await fetch('/api/products/bulk-delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ codes }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.details || result.error || 'Erreur');
+      setBulkDelete({ loading: false, data: result.data, deleting: false, error: '' });
+    } catch (error) {
+      setBulkDelete({ loading: false, data: null, deleting: false, error: error.message || 'Vérification impossible' });
+    }
+  };
+
+  const confirmBulkDelete = async () => {
+    const codes = (bulkDelete?.data?.deletable || []).map((p) => p.product_id);
+    if (codes.length === 0) return;
+    setBulkDelete(prev => ({ ...prev, deleting: true, error: '' }));
+    try {
+      const response = await fetch('/api/products/bulk-delete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          codes,
+          confirm: true,
+          deleted_by: currentUser?.email ? currentUser.email.split('@')[0] : null,
+        }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) throw new Error(result.details || result.error || 'Erreur');
+      const gone = new Set(result.data.deleted || []);
+      setDisplayItems(prev => prev.filter(item => !gone.has(item.product_id)));
+      setSelectedCodes(new Set());
+      setBulkDelete(null);
+      catalog.reload();
+      showToast(`${gone.size} produit(s) supprimé(s)`, 'success');
+    } catch (error) {
+      setBulkDelete(prev => ({ ...prev, deleting: false, error: error.message || 'La suppression a échoué' }));
     }
   };
 
@@ -1520,6 +1569,18 @@ export default function InventoryManager() {
                 title="Chaque produit sélectionné prend sa propre suggestion (selon la description)"
               >
                 Accepter les suggestions
+              </button>
+            </div>
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={openBulkDelete}
+                disabled={classifying || selectedCodes.size === 0}
+                className="min-h-[44px] px-4 rounded-lg border border-red-300 dark:border-red-700 text-red-700 dark:text-red-300 text-sm font-medium disabled:opacity-50 hover:bg-red-50 dark:hover:bg-red-900/30 flex items-center gap-2"
+                title="Supprimer les produits sélectionnés qui n'ont jamais servi (vérification puis confirmation)"
+              >
+                <Trash2 className="w-4 h-4" />
+                Supprimer la sélection…
               </button>
             </div>
           </div>
@@ -2960,6 +3021,80 @@ export default function InventoryManager() {
           </div>
         );
       })()}
+
+      {/* Fenêtre de suppression en lot */}
+      {bulkDelete && (
+        <div className="fixed inset-0 bg-black bg-opacity-60 flex items-end sm:items-center justify-center z-[70] p-0 sm:p-4">
+          <div className="bg-white dark:bg-gray-900 rounded-t-lg sm:rounded-lg w-full max-w-xl max-h-[92vh] flex flex-col">
+            <div className="bg-red-600 text-white px-5 py-3 rounded-t-lg font-semibold flex items-center gap-2">
+              <Trash2 className="w-5 h-5" /> Supprimer des produits
+            </div>
+            <div className="p-5 space-y-4 overflow-y-auto text-sm text-gray-800 dark:text-gray-200">
+              {bulkDelete.loading && (
+                <p className="flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" /> Vérification des produits sélectionnés…</p>
+              )}
+              {bulkDelete.error && (
+                <p className="rounded-lg border border-red-300 dark:border-red-700 bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300 p-3">
+                  {bulkDelete.error}
+                </p>
+              )}
+              {bulkDelete.data && (
+                <>
+                  <div className="rounded-lg border border-red-300 dark:border-red-700 bg-red-50 dark:bg-red-900/20 p-3">
+                    <p className="font-semibold text-red-800 dark:text-red-200">
+                      {bulkDelete.data.deletable.length} produit(s) seront supprimés
+                    </p>
+                    <p className="text-xs text-red-700 dark:text-red-300 mt-1">
+                      Ils n&apos;ont jamais servi: stock à 0, aucun mouvement, absents de tous les documents. Une copie de chaque fiche est gardée dans la corbeille de la base.
+                    </p>
+                    {bulkDelete.data.deletable.length > 0 && (
+                      <ul className="mt-2 max-h-40 overflow-y-auto text-xs space-y-0.5">
+                        {bulkDelete.data.deletable.map((p) => (
+                          <li key={p.product_id}><span className="font-mono">{p.product_id}</span> — {p.description}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                  {bulkDelete.data.kept.length > 0 && (
+                    <div className="rounded-lg border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-800 p-3">
+                      <p className="font-semibold">{bulkDelete.data.kept.length} produit(s) seront gardés</p>
+                      <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">
+                        Ils ont déjà servi. Pour en supprimer un quand même, ouvrez sa fiche et utilisez le bouton « Supprimer ».
+                      </p>
+                      <ul className="mt-2 max-h-40 overflow-y-auto text-xs space-y-0.5">
+                        {bulkDelete.data.kept.map((p) => (
+                          <li key={p.product_id}>
+                            <span className="font-mono">{p.product_id}</span> — {p.reasons.join(', ')}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+            <div className="px-5 py-3 border-t dark:border-gray-700 flex gap-3">
+              <button
+                type="button"
+                onClick={() => setBulkDelete(null)}
+                disabled={bulkDelete.deleting}
+                className="flex-1 min-h-[44px] rounded-lg border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 font-medium hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-50"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                onClick={confirmBulkDelete}
+                disabled={bulkDelete.loading || bulkDelete.deleting || !bulkDelete.data || bulkDelete.data.deletable.length === 0}
+                className="flex-1 min-h-[44px] rounded-lg bg-red-600 hover:bg-red-700 text-white font-medium disabled:opacity-50 flex items-center justify-center gap-2"
+              >
+                {bulkDelete.deleting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+                Supprimer {bulkDelete.data ? `(${bulkDelete.data.deletable.length})` : ''}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Fenêtre « Nouveau produit » */}
       {showNewProduct && (
