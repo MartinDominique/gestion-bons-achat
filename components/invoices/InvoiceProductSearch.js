@@ -4,9 +4,10 @@
  *              (même recherche tolérante que BT/BL/Inventaire via /api/products/search:
  *              « p1540 » trouve « P1-540 »). Liste déroulante: code, description, vendant,
  *              En main, unité. Un tap → onSelect(product). Cibles tactiles 44 px.
- * @version 1.1.0
- * @date 2026-09-17
+ * @version 1.1.1
+ * @date 2026-11-28
  * @changelog
+ *   1.1.1 - Pastille « Cmd spéciale » (attribut is_non_inventory) au lieu de « Non-inv. »
  *   1.1.0 - Résultats affichés dans le flux (sous le champ) au lieu d'une superposition:
  *           le cadre des lignes (overflow-hidden) et la zone défilante de la modale
  *           coupaient la liste. Défilement automatique pour amener la liste en vue.
@@ -140,8 +141,8 @@ export default function InvoiceProductSearch({ onSelect, placeholder = 'Ajouter 
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-mono text-xs font-semibold text-blue-700 dark:text-blue-300">{p.product_id}</span>
-                      {p._source === 'non_inventory' && (
-                        <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-orange-100 dark:bg-orange-900/40 text-orange-700 dark:text-orange-300">Non-inv.</span>
+                      {p.is_non_inventory && (
+                        <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-orange-100 dark:bg-orange-900/40 text-orange-700 dark:text-orange-300">Cmd spéciale</span>
                       )}
                     </div>
                     <div className="text-sm text-gray-800 dark:text-gray-200 truncate">{p.description}</div>

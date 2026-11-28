@@ -7,9 +7,10 @@
  *              orphelinerait l'historique. Cet endpoint met donc à jour en cascade
  *              toutes les références connues, via supabaseAdmin (bypass RLS —
  *              notamment work_order_materials qui bloque les lectures/écritures client).
- * @version 1.3.0
- * @date 2026-11-25
+ * @version 1.3.1
+ * @date 2026-11-28
  * @changelog
+ *   1.3.1 - Une seule table (`products`); le code actuel n'est plus « trimé » (permet de corriger un code avec une espace en trop)
  *   1.3.0 - Cascade aussi sur panel_layouts (pièces des dispositions + boîtier retenu)
  *   1.2.0 - Cascade aussi sur panel_specs.product_code (fiche « Panneau virtuel »)
  *   1.1.0 - Cascade aussi sur product_associations (parent_code + child_code) — items associés
@@ -27,11 +28,12 @@ import { renameLayoutCode } from '../../../../lib/services/panel-layouts';
 export async function POST(request) {
   try {
     const body = await request.json();
-    const source = body.source === 'non_inventory' ? 'non_inventory' : 'products';
-    const oldCode = (body.oldCode || '').trim();
+    // Le code actuel est pris tel quel (sans trim): certains anciens codes commencent ou
+    // finissent par une espace, et c'est justement le renommage qui permet de les corriger.
+    const oldCode = String(body.oldCode || '');
     const newCode = (body.newCode || '').trim();
 
-    if (!oldCode || !newCode) {
+    if (!oldCode.trim() || !newCode) {
       return NextResponse.json(
         { success: false, error: 'Code actuel et nouveau code requis.' },
         { status: 400 }
@@ -42,7 +44,7 @@ export async function POST(request) {
       return NextResponse.json({ success: true, unchanged: true });
     }
 
-    const tableName = source === 'products' ? 'products' : 'non_inventory_items';
+    const tableName = 'products';
 
     // 1. Vérifier que le produit source existe
     const { data: existing, error: existingErr } = await supabaseAdmin
@@ -59,13 +61,10 @@ export async function POST(request) {
       );
     }
 
-    // 2. Vérifier l'unicité du nouveau code dans les 2 tables de produits
-    const [{ data: dupProd }, { data: dupNonInv }] = await Promise.all([
-      supabaseAdmin.from('products').select('product_id').eq('product_id', newCode).maybeSingle(),
-      supabaseAdmin.from('non_inventory_items').select('product_id').eq('product_id', newCode).maybeSingle(),
-    ]);
+    // 2. Vérifier l'unicité du nouveau code
+    const { data: dupProd } = await supabaseAdmin.from('products').select('product_id').eq('product_id', newCode).maybeSingle();
 
-    if (dupProd || dupNonInv) {
+    if (dupProd) {
       return NextResponse.json(
         { success: false, error: `Le code "${newCode}" existe déjà. Choisissez un code unique.` },
         { status: 409 }
@@ -128,7 +127,7 @@ export async function POST(request) {
     // panel_layouts: pièces des dispositions + boîtier retenu
     await renameLayoutCode(oldCode, newCode);
 
-    return NextResponse.json({ success: true, oldCode, newCode, source });
+    return NextResponse.json({ success: true, oldCode, newCode, source: 'products' });
   } catch (error) {
     console.error('Erreur rename produit:', error);
     return NextResponse.json(

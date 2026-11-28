@@ -2947,11 +2947,37 @@ un seul relevé combiné, sous un seul nom.
 - Vérifié sur base simulée (relevé ouvert par U1 ou U2 = même relevé, client autonome intact, migration absente = aucun regroupement)
 - **Reste:** exécuter la migration `20261127_add_client_billing_group.sql`, puis dans la fiche U2 choisir U1 comme compte payeur et, dans la fiche U1, saisir « Tapis Venture » comme nom du relevé
 
-### À faire plus tard — uniformiser inventaire / non-inventaire
-La table `non_inventory_items` date de l'import Acomba (plus utilisé). Martin veut tout ramener dans une
-seule table (ou renommer). Chantier à part: voir `MIGRATION_FUSION_INVENTAIRE.md`. Le Panneau virtuel
-référence les produits par code, donc il suivra sans changement.
+### 2026-11-28 - ~~Uniformiser inventaire / non-inventaire: un seul type de produit~~ ✅ COMPLETE (2026-11-28)
+Étape 1 du chantier « Catalogue produits » (catégories, marques et composant unique « Nouveau produit » = étapes suivantes).
+
+**Implementation completee (2026-11-28):**
+- `supabase/migrations/20261128_merge_non_inventory_into_products.sql` (nouveau) — copie les items de
+  `non_inventory_items` dans `products` (`is_non_inventory = true`, codes inchangés, trace dans
+  `products.legacy_non_inventory_id`); doublons de code: la fiche `products` fait foi, seul le stock est additionné
+  (mouvement d'inventaire `FUSION-NON-INVENTAIRE`); policy RLS de l'ancienne table resserrée (connectés seulement).
+  Additif et relançable; `non_inventory_items` est conservée (filet + backup). Essai à blanc sur la base réelle:
+  295 fiches copiées, 0 code manquant, L7PA004U-AD = −1, USCC3 = 0
+- `lib/constants/productStock.js` (nouveau) — libellés uniques: « Tenu en stock », « Commande spéciale », « Nouveau produit »
+- Plus aucune lecture ni écriture de `non_inventory_items` dans le code (36 fichiers): routes BT/BL (enrichissement +
+  sorties de stock), `/api/products` (+ `search`, `groups`, `rename`, `delete`, `merge`, `duplicates`, `recalc-usd`),
+  `/api/items-to-order`, `/api/panel-specs`, `send-enclosure`, `lib/services/product-associations.js`,
+  `lib/services/invoice-inventory.js`, Inventaire, Soumissions, AF (formulaire, hooks, services, réception),
+  Réception directe, BT/BL (`MaterialSelector`, `WorkOrderForm`), Facturation, BCC, bordereau de livraison
+- Inventaire: case **« Tenu en stock »** dans la fiche (décochée = « Commande spéciale »); pastilles et compteurs
+  selon cet attribut. C'est une étiquette: le stock est suivi de la même façon pour tous les produits
+- Boutons « Produit non-inventaire » → **« Nouveau produit »** (BT/BL, Soumissions, AF); le produit est créé dans
+  `products` en « commande spéciale ». Un code déjà existant n'est plus jamais écrasé par la création rapide
+  (avant, dans un BT/BL, ça remettait prix et stock à 0)
+- `WorkOrderForm.js`: cache produits paginé (tous les produits, plus de plafond à 1000)
+- `/api/products/rename`: le code actuel n'est plus « trimé » → on peut corriger un code avec une espace en trop
+
+**Reste:**
+- [ ] Exécuter la migration **juste avant** de fusionner la PR (ordre: migration, puis déploiement)
+- [ ] Nettoyer les doublons que l'outil « Doublons » de l'Inventaire montrera (6 codes avec une espace en trop,
+      dont ` VHU363GL` qui double `VHU363GL`)
+- [ ] Plus tard, après validation: supprimer `non_inventory_items` (et la retirer du backup)
+- [ ] Étapes suivantes: composant unique « Nouveau produit », catégories à 2 niveaux + marque, ménage Acomba
 
 ---
 
-*Document genere le 2026-02-05, mis a jour le 2026-11-27 par Claude AI*
+*Document genere le 2026-02-05, mis a jour le 2026-11-28 par Claude AI*

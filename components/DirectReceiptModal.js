@@ -7,9 +7,10 @@
  *              - Met à jour le stock (products / non_inventory_items)
  *              - Crée les mouvements d'inventaire
  *              - Décalage historique prix (price shift) si cost_price change
- * @version 1.8.2
- * @date 2026-11-19
+ * @version 1.8.3
+ * @date 2026-11-28
  * @changelog
+ *   1.8.3 - Un seul type de produit: recherche de doublon, stock et prix dans `products` seulement; pastille « Cmd spéciale »
  *   1.8.2 - Fix saisie d'un ajustement négatif: le champ refusait le « − » seul et le champ vide
  *           (il fallait taper un chiffre, ajouter le « − », puis effacer le chiffre). Le texte
  *           tapé est maintenant conservé tel quel + bouton « +/− » (44 px) en mode Ajustement,
@@ -179,10 +180,6 @@ export default function DirectReceiptModal({ isOpen, onClose, onReceiptComplete 
       return;
     }
 
-    // _source vient de l'API de recherche ('products' | 'non_inventory') et est
-    // la source de vérité pour choisir la bonne table à la sauvegarde (le drapeau
-    // is_non_inventory n'est pas fiable sur les anciennes lignes).
-    const source = product._source || (product.is_non_inventory ? 'non_inventory' : 'products');
 
     setReceiptItems(prev => [...prev, {
       product_id: product.product_id,
@@ -192,8 +189,8 @@ export default function DirectReceiptModal({ isOpen, onClose, onReceiptComplete 
       selling_price: parseFloat(product.selling_price) || 0,
       current_stock: parseFloat(product.stock_qty) || 0,
       quantity: 1,
-      is_non_inventory: source === 'non_inventory',
-      _source: source,
+      is_non_inventory: !!product.is_non_inventory,
+      _source: 'products',
       product_group: product.product_group || '',
       _margin_percent: ''
     }]);
@@ -228,21 +225,7 @@ export default function DirectReceiptModal({ isOpen, onClose, onReceiptComplete 
         .from('products')
         .select('product_id')
         .eq('product_id', product_id)
-        .single();
-
-      // Vérifier aussi dans non_inventory_items
-      if (!existingProduct) {
-        const { data: existingInNonInv } = await supabase
-          .from('non_inventory_items')
-          .select('product_id')
-          .eq('product_id', product_id)
-          .single();
-
-        if (existingInNonInv) {
-          setError(`Le code ${product_id} existe déjà dans les items non-inventaire. Utilisez la recherche.`);
-          return;
-        }
-      }
+        .maybeSingle();
 
       // Créer le produit s'il n'existe pas (toujours dans products)
       if (!existingProduct) {
@@ -440,30 +423,13 @@ export default function DirectReceiptModal({ isOpen, onClose, onReceiptComplete 
       let updatedCount = 0;
 
       for (const item of validItems) {
-        const preferred = (item._source === 'non_inventory' || item.is_non_inventory)
-          ? 'non_inventory_items'
-          : 'products';
-        const otherTable = preferred === 'products' ? 'non_inventory_items' : 'products';
-
-        // Localiser le produit dans la bonne table (repli sur l'autre)
-        let tableName = preferred;
-        let { data: product } = await supabase
+        // Une seule table de produits depuis la fusion (2026-11-28)
+        const tableName = 'products';
+        const { data: product } = await supabase
           .from(tableName)
           .select(priceCols)
           .eq('product_id', item.product_id)
           .maybeSingle();
-
-        if (!product) {
-          const alt = await supabase
-            .from(otherTable)
-            .select(priceCols)
-            .eq('product_id', item.product_id)
-            .maybeSingle();
-          if (alt.data) {
-            product = alt.data;
-            tableName = otherTable;
-          }
-        }
 
         if (!product) {
           failedItems.push(`${item.product_id} (introuvable)`);
@@ -694,7 +660,7 @@ export default function DirectReceiptModal({ isOpen, onClose, onReceiptComplete 
                         </span>
                         {product.is_non_inventory && (
                           <span className="bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 text-xs px-1.5 py-0.5 rounded-full">
-                            Non-inv.
+                            Cmd spéciale
                           </span>
                         )}
                       </div>
@@ -884,7 +850,7 @@ export default function DirectReceiptModal({ isOpen, onClose, onReceiptComplete 
                           </span>
                           {item.is_non_inventory && (
                             <span className="bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 text-xs px-1.5 py-0.5 rounded-full">
-                              Non-inv.
+                              Cmd spéciale
                             </span>
                           )}
                         </div>

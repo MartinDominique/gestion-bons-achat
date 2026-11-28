@@ -6,9 +6,10 @@
  *              - Envoi email automatique
  *              - Déduction inventaire + mouvement d'inventaire
  *              - Ajout PDF au BA lié
- * @version 1.4.0
- * @date 2026-04-21
+ * @version 1.4.1
+ * @date 2026-11-28
  * @changelog
+ *   1.4.1 - Fusion des items non-inventaire: sortie de stock toujours dans `products` (avant: la table dépendait de is_non_inventory)
  *   1.4.0 - Fix: fallback sur product_code si product_id est NULL. WorkOrderForm normalise
  *           parfois product_id à NULL pour les SKU texte (ex: "CI71") qui ne passent pas
  *           le test UUID/number dans findExistingProduct. Sans ce fallback, ces matériaux
@@ -160,17 +161,6 @@ export async function POST(request, { params }) {
           
           if (product) {
             material.product = product;
-          } else {
-            // Essayer non_inventory_items
-            const { data: nonInvProduct } = await supabaseAdmin
-              .from('non_inventory_items')
-              .select('*')
-              .eq('product_id', material.product_id)
-              .single();
-            
-            if (nonInvProduct) {
-              material.product = nonInvProduct;
-            }
           }
         }
         
@@ -225,8 +215,8 @@ export async function POST(request, { params }) {
           const absQty = Math.abs(qty);
           const movementType = isCredit ? 'IN' : 'OUT';
 
-          const isNonInventory = material.product?.is_non_inventory || false;
-          const tableName = isNonInventory ? 'non_inventory_items' : 'products';
+          // Une seule table depuis la fusion des items non-inventaire (2026-11-28)
+          const tableName = 'products';
 
           try {
             const { data: product, error: productError } = await supabaseAdmin

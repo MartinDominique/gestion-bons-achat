@@ -13,9 +13,10 @@
  *                                            Seuls les champs envoyés sont modifiés; décocher
  *                                            la case = { active: false }, rien n'est effacé.
  *              Passe par supabaseAdmin (même modèle que product_associations).
- * @version 1.1.0
- * @date 2026-11-25
+ * @version 1.1.1
+ * @date 2026-11-28
  * @changelog
+ *   1.1.1 - Fusion des items non-inventaire dans `products` (un seul type de produit): ne lit plus que la table `products`
  *   1.1.0 - GET ?mode=library: fiches actives enrichies de la fiche produit (description, coûtant,
  *           vendant, stock) pour la bibliothèque et les suggestions de boîtiers de l'éditeur
  *   1.0.0 - Version initiale (Panneau virtuel PR 1)
@@ -38,16 +39,9 @@ async function productsByCodes(codes) {
   const rows = [];
   for (let i = 0; i < codes.length; i += 200) {
     const chunk = codes.slice(i, i + 200);
-    const [p, n] = await Promise.all([
-      supabaseAdmin.from('products').select('*').in('product_id', chunk),
-      supabaseAdmin.from('non_inventory_items').select('*').in('product_id', chunk),
-    ]);
+    const p = await supabaseAdmin.from('products').select('*').in('product_id', chunk);
     if (p.error) throw p.error;
-    if (n.error) throw n.error;
-    rows.push(
-      ...(p.data || []).map((r) => ({ ...r, _source: 'products' })),
-      ...(n.data || []).map((r) => ({ ...r, _source: 'non_inventory' })),
-    );
+    rows.push(...(p.data || []).map((r) => ({ ...r, _source: 'products' })));
   }
   return rows.sort((a, b) => String(a.product_id).localeCompare(String(b.product_id)));
 }
@@ -125,14 +119,10 @@ export async function PUT(request) {
       fields.updated_by = body.updated_by;
     }
 
-    // Le produit doit exister (inventaire ou non-inventaire)
-    const [p, n] = await Promise.all([
-      supabaseAdmin.from('products').select('product_id').eq('product_id', code).limit(1),
-      supabaseAdmin.from('non_inventory_items').select('product_id').eq('product_id', code).limit(1),
-    ]);
+    // Le produit doit exister
+    const p = await supabaseAdmin.from('products').select('product_id').eq('product_id', code).limit(1);
     if (p.error) throw p.error;
-    if (n.error) throw n.error;
-    if ((p.data || []).length === 0 && (n.data || []).length === 0) {
+    if ((p.data || []).length === 0) {
       return fail(`Produit introuvable: ${code}`, 404);
     }
 

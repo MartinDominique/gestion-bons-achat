@@ -5,9 +5,10 @@
  *              - Intégration TimeTracker (suivi temps) et MaterialSelector (matériaux)
  *              - Import depuis soumissions et achats fournisseurs
  *              - Gestion emails et workflow signature client
- * @version 1.6.0
- * @date 2026-11-19
+ * @version 1.7.0
+ * @date 2026-11-28
  * @changelog
+ *   1.7.0 - Un seul type de produit: cache produits lu dans `products` seulement, paginé par 1000 (tous les produits, plus de plafond)
  *   1.6.0 - Avis « produit en double » au haut de la section « Matériaux et Produits »: bandeau rose listant les produits présents sur plus d'une ligne (code, nombre de lignes, quantité totale). Signalement seulement, rien n'est bloqué ni fusionné.
  *   1.5.0 - Bloque la présentation client (« Présenter au client ») tant qu'une session de temps est en cours. Évite qu'une session soit envoyée au client sans total (0h). L'utilisateur doit d'abord appuyer sur « Terminer » (et vérifier les cases Retour/Transport).
  *   1.4.0 - Désactive le pull-to-refresh natif pendant la saisie (DisablePullToRefresh) pour éviter la perte de données sur mobile/tablette
@@ -121,7 +122,6 @@ export default function WorkOrderForm({
   const [trackerIsWorking, setTrackerIsWorking] = useState(false);
 
   const [cachedProducts, setCachedProducts] = useState([]);
-  const [cachedNonInventoryItems, setCachedNonInventoryItems] = useState([]);
 
   const [showSubmissionModal, setShowSubmissionModal] = useState(false);
   const [showSupplierImportModal, setShowSupplierImportModal] = useState(false);
@@ -629,23 +629,20 @@ export default function WorkOrderForm({
 
   const loadProductsCache = async () => {
     try {
-      const productsResponse = await fetch('/api/products?limit=5000');
-      if (productsResponse.ok) {
+      // Tous les produits sont dans une seule table depuis la fusion du 2026-11-28.
+      // Lecture paginée par 1000 (au-delà, la réponse est plafonnée par Supabase).
+      const products = [];
+      const pageSize = 1000;
+      for (let page = 0; page < 50; page++) {
+        const productsResponse = await fetch(`/api/products?page=${page}&limit=${pageSize}`);
+        if (!productsResponse.ok) break;
         const productsData = await productsResponse.json();
-        const products = Array.isArray(productsData) ? productsData : productsData.data || [];
-        setCachedProducts(products);
-        console.log(`${products.length} produits d'inventaire chargés en cache`);
+        const batch = Array.isArray(productsData) ? productsData : productsData.data || [];
+        products.push(...batch);
+        if (batch.length < pageSize) break;
       }
-
-      const { data: nonInventoryData, error } = await supabase
-        .from('non_inventory_items')
-        .select('*')
-        .limit(5000);
-
-      if (!error && nonInventoryData) {
-        setCachedNonInventoryItems(nonInventoryData);
-        console.log(`${nonInventoryData.length} produits non-inventaire chargés en cache`);
-      }
+      setCachedProducts(products);
+      console.log(`${products.length} produits chargés en cache`);
     } catch (error) {
       console.error('Erreur chargement cache produits:', error);
     }
@@ -670,22 +667,7 @@ export default function WorkOrderForm({
         id: inventoryProduct.product_id,
         product_id: inventoryProduct.product_id,
         description: inventoryProduct.description,
-        type: 'inventory'
-      };
-    }
-  
-    const nonInventoryProduct = cachedNonInventoryItems.find(p => 
-      p.product_id === productCode
-    );
-  
-    if (nonInventoryProduct) {
-      console.log('✅ Trouvé dans non-inventory:', nonInventoryProduct);
-      return {
-        found: true,
-        id: nonInventoryProduct.product_id,
-        product_id: nonInventoryProduct.product_id,
-        description: nonInventoryProduct.description,
-        type: 'non-inventory'
+        type: inventoryProduct.is_non_inventory ? 'non-inventory' : 'inventory'
       };
     }
   
@@ -788,7 +770,7 @@ export default function WorkOrderForm({
             description: itemDescription,
             selling_price: parseFloat(submissionItem.price || submissionItem.selling_price || submissionItem.unit_price || 0),
             unit: submissionItem.unit || 'unité',
-            product_group: existingProduct.found ? (existingProduct.type === 'inventory' ? 'Inventaire' : 'Non-Inventaire') : 'Import Soumission'
+            product_group: existingProduct.found ? (existingProduct.type === 'inventory' ? 'Inventaire' : 'Commande spéciale') : 'Import Soumission'
           },
           quantity: parseFloat(submissionItem.quantity || 0),
           unit: submissionItem.unit || 'unité',
@@ -948,7 +930,7 @@ const getFilteredSupplierPurchases = () => {
           description: sourceDescription || `Article importé #${itemIndex + 1}`,
           selling_price: parseFloat(supplierItem.cost_price || supplierItem.price || 0),
           unit: supplierItem.unit || supplierItem.unity || 'UN',
-          product_group: existingProduct.found ? (existingProduct.type === 'inventory' ? 'Inventaire' : 'Non-Inventaire') : 'Import Fournisseur'
+          product_group: existingProduct.found ? (existingProduct.type === 'inventory' ? 'Inventaire' : 'Commande spéciale') : 'Import Fournisseur'
         };
         
         const materialToImport = {

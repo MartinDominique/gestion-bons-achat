@@ -37,9 +37,10 @@
  *                ajuste l'inventaire selon les quantités de la fiche et marque le BT/BL
  *                « Varia » (invoice_id = -2). « Imprimer » et « Sauvegarder & Envoyer » restent
  *                affichés mais répondent « NE FONCTIONNE PAS ».
- * @version 2.18.0
- * @date 2026-11-08
+ * @version 2.18.1
+ * @date 2026-11-28
  * @changelog
+ *   2.18.1 - Fusion des items non-inventaire dans `products` (un seul type de produit): ne lit plus que la table `products`
  *   2.18.0 - Voyant rouge aussi quand le prix vendant d'un matériau est à 0 $ (coûtant à 0 ou
  *            inconnu compris): carré rouge + icône + bandeau « n article(s) avec un prix
  *            vendant à 0 $ », infobulle « Prix vendant à 0 $ — à vérifier ». Avant, un item
@@ -629,19 +630,9 @@ export default function InvoiceEditor({ source, invoice, settings, onClose }) {
           .select('product_id, description, cost_price, selling_price, stock_qty, supplier, cost_price_1st, selling_price_1st, cost_price_2nd, selling_price_2nd, cost_price_3rd, selling_price_3rd')
           .in('product_id', allIds);
 
-        const { data: nonInvProducts } = await supabase
-          .from('non_inventory_items')
-          .select('product_id, description, cost_price, selling_price, stock_qty, supplier, cost_price_1st, selling_price_1st, cost_price_2nd, selling_price_2nd, cost_price_3rd, selling_price_3rd')
-          .in('product_id', allIds);
-
         const map = {};
         if (products) {
           products.forEach(p => { map[p.product_id] = { ...p, _source: 'products' }; });
-        }
-        if (nonInvProducts) {
-          nonInvProducts.forEach(p => {
-            if (!map[p.product_id]) map[p.product_id] = { ...p, _source: 'non_inventory_items' };
-          });
         }
         setProductDataMap(map);
       } catch (err) {
@@ -668,15 +659,6 @@ export default function InvoiceEditor({ source, invoice, settings, onClose }) {
 
       if (data) {
         product = { ...data, _source: 'products' };
-      } else {
-        const { data: nonInv } = await supabase
-          .from('non_inventory_items')
-          .select('*')
-          .eq('product_id', productId)
-          .single();
-        if (nonInv) {
-          product = { ...nonInv, _source: 'non_inventory_items' };
-        }
       }
     }
 
@@ -717,7 +699,7 @@ export default function InvoiceEditor({ source, invoice, settings, onClose }) {
 
     try {
       setProductSaving(true);
-      const tableName = editingProduct._source === 'products' ? 'products' : 'non_inventory_items';
+      const tableName = 'products';
 
       const updates = {
         description: productEditForm.description.trim().toUpperCase(),

@@ -5,7 +5,9 @@
 > formulaire d'ajout rapide de produit. Rédigé pour être repris à froid, sans
 > reperdre le contexte.
 >
-> **Statut :** 📋 PLAN — rien n'est codé ni déployé. Préparé le 2026-06-12.
+> **Statut :** ✅ RÉALISÉ le 2026-11-28 (code + migration `20261128_merge_non_inventory_into_products.sql`).
+> Ce document est le plan d'origine (2026-06-12), gardé pour l'historique. Écart avec le plan: l'attribut
+> « Tenu en stock » (`is_non_inventory`) est conservé comme étiquette. Voir RECOMMANDATIONS.md.
 > **Auteur du contexte :** session Claude Code (bugs inventaire BT/BL + en commande).
 > **Branche de travail :** `claude/exciting-thompson-406769`
 

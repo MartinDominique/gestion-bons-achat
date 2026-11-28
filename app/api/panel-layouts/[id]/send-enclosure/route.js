@@ -10,9 +10,10 @@
  *                       `amount` (vendant) et `cost_total` (coûtant). Refuse (409) si le
  *                       boîtier est déjà dans la soumission
  *              La confirmation est demandée à l'écran avant le POST.
- * @version 1.0.0
- * @date 2026-11-26
+ * @version 1.0.1
+ * @date 2026-11-28
  * @changelog
+ *   1.0.1 - Fusion des items non-inventaire dans `products` (un seul type de produit): ne lit plus que la table `products`
  *   1.0.0 - Version initiale (Panneau virtuel PR 4)
  */
 
@@ -42,30 +43,22 @@ async function load(id) {
   if (subErr) throw subErr;
   if (!submission) return { problem: fail('La soumission liée n\'existe plus', 404) };
 
-  // Fiche produit du boîtier: inventaire d'abord, puis non-inventaire
+  // Fiche produit du boîtier
   const code = layout.enclosure_code;
-  let source = 'products';
-  let { data: product, error: pErr } = await supabaseAdmin
+  const { data: product, error: pErr } = await supabaseAdmin
     .from('products').select('*').eq('product_id', code).maybeSingle();
   if (pErr) throw pErr;
-  if (!product) {
-    const { data: rows, error: nErr } = await supabaseAdmin
-      .from('non_inventory_items').select('*').eq('product_id', code).limit(1);
-    if (nErr) throw nErr;
-    product = (rows || [])[0] || null;
-    source = 'non_inventory';
-  }
   if (!product) return { problem: fail(`Le boîtier ${code} n'existe plus dans l'inventaire`, 404) };
 
   const items = Array.isArray(submission.items) ? submission.items : [];
   const alreadyPresent = items.some((it) => it && String(it.product_id || '').trim() === code);
-  const line = { ...product, is_non_inventory: source === 'non_inventory', quantity: 1, comment: '' };
+  const line = { ...product, is_non_inventory: !!product.is_non_inventory, quantity: 1, comment: '' };
   const nextItems = [...items, line];
   const totals = (list) => ({
     amount: round2(list.reduce((s, it) => s + num(it?.selling_price) * num(it?.quantity), 0)),
     cost_total: round2(list.reduce((s, it) => s + num(it?.cost_price) * num(it?.quantity), 0)),
   });
-  return { layout, submission, product, source, items, alreadyPresent, line, nextItems, totals };
+  return { layout, submission, product, source: 'products', items, alreadyPresent, line, nextItems, totals };
 }
 
 export async function GET(request, { params }) {

@@ -7,9 +7,10 @@
  *                le stock additionné et l'historique de prix fusionné
  *              - Confirmation explicite, puis POST /api/products/merge
  *              Portail (z-80), feuille en bas sur cellulaire, touch targets 44 px.
- * @version 1.1.0
- * @date 2026-11-19
+ * @version 1.1.1
+ * @date 2026-11-28
  * @changelog
+ *   1.1.1 - Une seule table (`products`); libellés « Tenu en stock » / « Commande spéciale »
  *   1.1.0 - Prop `suggestions`: les fiches au code semblable sont proposées d'emblée (« Codes semblables »)
  *   1.0.0 - Version initiale
  */
@@ -17,19 +18,12 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { Search, X, Loader2, GitMerge, ArrowLeft, AlertCircle } from 'lucide-react';
 
-const sourceLabel = (src) => (src === 'products' ? 'Inventaire' : 'Non-inventaire');
+import { stockKindLabel } from '../../lib/constants/productStock';
 
-const sameItem = (a, b) => {
-  if (!a || !b || a._source !== b._source) return false;
-  if (a._source !== 'products' && a.id != null && b.id != null) return String(a.id) === String(b.id);
-  return a.product_id === b.product_id;
-};
+// Une seule table de produits depuis la fusion (2026-11-28): le code suffit à identifier une fiche.
+const sameItem = (a, b) => !!a && !!b && a.product_id === b.product_id;
 
-const refOf = (item) => ({
-  source: item._source === 'products' ? 'products' : 'non_inventory',
-  code: item.product_id,
-  id: item._source !== 'products' && item.id != null ? item.id : null,
-});
+const refOf = (item) => ({ source: 'products', code: item.product_id, id: null });
 
 const money = (amount) =>
   new Intl.NumberFormat('fr-CA', { style: 'currency', currency: 'CAD' }).format(parseFloat(amount) || 0);
@@ -168,7 +162,7 @@ export default function ProductMergeModal({ item, suggestions = [], onClose, onM
     if (!other || !preview || merging) return;
     const ok = window.confirm(
       `Fusionner ${removed.product_id} dans ${kept.product_id} ?\n\n` +
-      `La fiche « ${removed.product_id} » (${sourceLabel(removed._source)}) sera supprimée. ` +
+      `La fiche « ${removed.product_id} » (${stockKindLabel(removed)}) sera supprimée. ` +
       'Cette action est définitive.'
     );
     if (!ok) return;
@@ -207,7 +201,7 @@ export default function ProductMergeModal({ item, suggestions = [], onClose, onM
   const counts = preview?.counts || {};
   const countLines = COUNT_LABELS.filter(([key]) => counts[key] > 0);
   const cardSubtitle = (p) =>
-    `${sourceLabel(p._source)} · en main ${parseFloat(p.stock_qty) || 0} · coûtant ${money(p.cost_price)} · vendant ${money(p.selling_price)}`;
+    `${stockKindLabel(p)} · en main ${parseFloat(p.stock_qty) || 0} · coûtant ${money(p.cost_price)} · vendant ${money(p.selling_price)}`;
 
   return createPortal(
     <div className="fixed inset-0 bg-black bg-opacity-60 flex items-end sm:items-center justify-center z-[80] p-0 sm:p-4">
@@ -366,7 +360,7 @@ export default function ProductMergeModal({ item, suggestions = [], onClose, onM
                       <b>{addStock ? keptStock + removedStock : keptStock}</b>
                     </li>
                     <li className="text-red-700 dark:text-red-400 font-medium">
-                      • La fiche {removed.product_id} ({sourceLabel(removed._source)}) sera supprimée définitivement.
+                      • La fiche {removed.product_id} ({stockKindLabel(removed)}) sera supprimée définitivement.
                     </li>
                   </ul>
                 )}

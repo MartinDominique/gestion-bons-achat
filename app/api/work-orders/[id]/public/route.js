@@ -4,9 +4,10 @@
  *              - Bypass authentification via supabaseAdmin
  *              - Auto-correction statut draft → ready_for_signature
  *              - Enrichissement matériaux avec infos produit
- * @version 1.1.0
- * @date 2026-03-06
+ * @version 1.1.1
+ * @date 2026-11-28
  * @changelog
+ *   1.1.1 - Fusion des items non-inventaire dans `products` (un seul type de produit): ne lit plus que la table `products`
  *   1.1.0 - Fix cache: ajout dynamic=force-dynamic, revalidate=0, Cache-Control no-store
  *           Corrige le bug où la vue client affichait des données obsolètes (sessions/matériaux manquants)
  *   1.0.0 - Version initiale
@@ -96,16 +97,6 @@ export async function GET(request, { params }) {
             
             if (product) {
               material.product = product;
-            } else {
-              const { data: nonInvProduct } = await supabaseAdmin
-                .from('non_inventory_items')
-                .select('*')
-                .eq('product_id', material.product_id)
-                .single();
-              
-              if (nonInvProduct) {
-                material.product = nonInvProduct;
-              }
             }
           } catch (err) {
             console.log(`Produit non trouvé: ${material.product_id}`);

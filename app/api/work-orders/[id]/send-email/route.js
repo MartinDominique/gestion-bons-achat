@@ -2,6 +2,7 @@
 // API ROUTE CORRIGÉE - ENVOI EMAIL BONS DE TRAVAIL
 // Fichier: app/api/work-orders/[id]/send-email/route.js
 // Structure: id=integer, client_id=integer, user_id=uuid
+// v1.3.0 - 2026-11-28 - Fusion des items non-inventaire: produit et sortie de stock toujours dans `products`
 // v1.2.0 - 2026-04-21 - Fix fallback product_code si product_id NULL (WorkOrderForm.js:1135-1159)
 // v1.1.0 - 2026-04-13 - Fix mouvement inventaire: colonne 'name' → 'reference_number' (BT number)
 //                        + vérification erreur INSERT inventory_movements
@@ -71,17 +72,6 @@ export async function POST(request, { params }) {
           
           if (product) {
             material.product = product;
-          } else {
-            // Essayer non_inventory_items
-            const { data: nonInvProduct } = await supabaseAdmin
-              .from('non_inventory_items')
-              .select('*')
-              .eq('product_id', material.product_id)
-              .single();
-            
-            if (nonInvProduct) {
-              material.product = nonInvProduct;
-            }
           }
         }
         
@@ -201,8 +191,8 @@ export async function POST(request, { params }) {
           const absQty = Math.abs(qty);
           const movementType = isCredit ? 'IN' : 'OUT';
 
-          const isNonInventory = material.product?.is_non_inventory || false;
-          const tableName = isNonInventory ? 'non_inventory_items' : 'products';
+          // Une seule table depuis la fusion des items non-inventaire (2026-11-28)
+          const tableName = 'products';
 
           try {
             const { data: product, error: productError } = await supabaseAdmin

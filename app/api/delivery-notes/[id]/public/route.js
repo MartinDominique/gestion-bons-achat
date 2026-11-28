@@ -2,9 +2,10 @@
  * @file app/api/delivery-notes/[id]/public/route.js
  * @description Route publique pour accès client au BL (page signature)
  *              Bypass auth - accessible sans connexion
- * @version 1.2.0
- * @date 2026-03-04
+ * @version 1.2.1
+ * @date 2026-11-28
  * @changelog
+ *   1.2.1 - Fusion des items non-inventaire dans `products` (un seul type de produit): ne lit plus que la table `products`
  *   1.2.0 - Ajout chargement parent_bl_number/child_bl_number pour affichage BO
  *   1.1.0 - Fix: ajout force-dynamic + revalidate=0 pour éviter le cache
  *           Next.js qui retournait des données périmées (quantités, emails)
@@ -78,16 +79,6 @@ export async function GET(request, { params }) {
 
             if (product) {
               material.product = product;
-            } else {
-              const { data: nonInvProduct } = await supabaseAdmin
-                .from('non_inventory_items')
-                .select('*')
-                .eq('product_id', material.product_id)
-                .single();
-
-              if (nonInvProduct) {
-                material.product = nonInvProduct;
-              }
             }
           } catch (err) {
             console.log(`Produit non trouvé: ${material.product_id}`);

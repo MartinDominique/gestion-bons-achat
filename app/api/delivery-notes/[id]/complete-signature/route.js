@@ -1,9 +1,10 @@
 /**
  * @file app/api/delivery-notes/[id]/complete-signature/route.js
  * @description Signature complète + envoi automatique du BL + création BL suivi backorder
- * @version 1.6.0
- * @date 2026-04-21
+ * @version 1.6.1
+ * @date 2026-11-28
  * @changelog
+ *   1.6.1 - Fusion des items non-inventaire: sortie de stock toujours dans `products` (avant: la table dépendait de is_non_inventory)
  *   1.6.0 - Fix: fallback sur product_code si product_id est NULL (même pattern que BT).
  *           Sans ce fallback, les matériaux avec SKU texte non résolu étaient skippés
  *           → pas de décrément de stock, pas de mouvement d'inventaire.
@@ -95,16 +96,6 @@ export async function POST(request, { params }) {
 
           if (product) {
             material.product = product;
-          } else {
-            const { data: nonInvProduct } = await supabaseAdmin
-              .from('non_inventory_items')
-              .select('*')
-              .eq('product_id', material.product_id)
-              .single();
-
-            if (nonInvProduct) {
-              material.product = nonInvProduct;
-            }
           }
         }
 
@@ -154,8 +145,8 @@ export async function POST(request, { params }) {
           const absQty = Math.abs(qty);
           const movementType = isCredit ? 'IN' : 'OUT';
 
-          const isNonInventory = material.product?.is_non_inventory || false;
-          const tableName = isNonInventory ? 'non_inventory_items' : 'products';
+          // Une seule table depuis la fusion des items non-inventaire (2026-11-28)
+          const tableName = 'products';
 
           try {
             const { data: product } = await supabaseAdmin
