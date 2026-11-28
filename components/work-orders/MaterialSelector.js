@@ -8,9 +8,10 @@
  *              - Affichage stock en main + quantité en commande (AF) dans la recherche
  *              - Affichage "En main" (stock) dans le modal d'ajout, le modal d'édition
  *                et la liste des matériaux ajoutés (BT + BL)
- * @version 1.12.0
- * @date 2026-11-27
+ * @version 1.13.0
+ * @date 2026-11-28
  * @changelog
+ *   1.13.0 - Un seul type de produit: bouton « Nouveau produit » (créé dans `products`, commande spéciale); un code déjà existant n'est plus jamais écrasé (prix/stock à 0); « En main » et « Stock / prix » pour tous les produits
  *   1.12.0 - Le bouton orange devient « Stock / prix » (« Ajuster prix » pour un non-inventaire):
  *            la fenêtre d'ajustement rapide permet aussi de corriger le coûtant et le vendant
  *            de la fiche (historique des prix alimenté). Le nouveau vendant est reporté sur
@@ -271,7 +272,7 @@ export default function MaterialSelector({
       }
       
       // ========================================
-      // 1. CHARGER PRODUITS INVENTAIRE (paginé)
+      // 1. CHARGER TOUS LES PRODUITS (paginé) — une seule table depuis la fusion du 2026-11-28
       // ========================================
       const inventoryProducts = [];
       let page = 0;
@@ -302,19 +303,8 @@ export default function MaterialSelector({
         page++;
       }
       
-      // ========================================
-      // 2. CHARGER PRODUITS NON-INVENTAIRE (un seul appel)
-      // ========================================
-      const nonInvResponse = await fetch(`/api/products?non_inventory_only=true`);
-      const nonInvData = await nonInvResponse.json();
-      const nonInventoryProducts = Array.isArray(nonInvData) ? nonInvData : [];
-      console.log(`✅ ${nonInventoryProducts.length} produits non-inventaire chargés`);
-      
-      // ========================================
-      // 3. FUSIONNER
-      // ========================================
-      const allProducts = [...inventoryProducts, ...nonInventoryProducts];
-      console.log(`✅ TOTAL: ${allProducts.length} produits (${inventoryProducts.length} inventaire + ${nonInventoryProducts.length} non-inventaire)`);
+      const allProducts = inventoryProducts;
+      console.log(`✅ TOTAL: ${allProducts.length} produits`);
       
       // Sauvegarder en cache
       setCachedProducts(allProducts);
@@ -520,11 +510,10 @@ const deleteMaterialFromModal = () => {
   // Retourne la quantité en main (stock) pour un matériau déjà ajouté.
   // Priorise le stock embarqué dans le snapshot produit, sinon cherche le
   // stock à jour dans la liste des produits chargés (par product_id ou id).
-  // Retourne null si non applicable (produit non-inventaire ou introuvable).
+  // Retourne null si le produit est introuvable.
   const getMaterialStock = (material) => {
     if (!material) return null;
     const prod = material.product;
-    if (prod?.product_group === 'Non-Inventaire') return null;
     if (prod && prod.stock_qty != null) return prod.stock_qty;
     const key =
       prod?.product_id || material.product_code || material.product_id;
@@ -533,7 +522,6 @@ const deleteMaterialFromModal = () => {
       (p) => p.product_id === key || p.id === key
     );
     if (!found) return null;
-    if (found.product_group === 'Non-Inventaire') return null;
     return found.stock_qty ?? 0;
   };
 
@@ -589,7 +577,6 @@ const deleteMaterialFromModal = () => {
   // `linePrice`: vendant actuellement sur la ligne (fenêtre « Modifier matériau » seulement).
   const renderStockAdjustButton = (prod, linePrice = null) => {
     if (!prod?.product_id) return null;
-    const nonInventory = prod.product_group === 'Non-Inventaire';
     return (
       <button
         type="button"
@@ -602,12 +589,10 @@ const deleteMaterialFromModal = () => {
           })
         }
         className="min-h-[44px] px-3 rounded-lg bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold flex items-center gap-1 flex-shrink-0"
-        title={nonInventory
-          ? 'Corriger le coûtant et le vendant de ce produit'
-          : 'Corriger la quantité en main, le coûtant et le vendant de ce produit'}
+        title="Corriger la quantité en main, le coûtant et le vendant de ce produit"
       >
         <Package size={16} />
-        {nonInventory ? 'Ajuster prix' : 'Stock / prix'}
+        Stock / prix
       </button>
     );
   };
@@ -648,8 +633,8 @@ const deleteMaterialFromModal = () => {
         product_id: code,
         name: product.description || '',
         description: product.description || '',
-        category: product.product_group || (product.is_inventory ? 'Divers' : 'Non-Inventaire'),
-        product_group: product.product_group || (product.is_inventory ? null : 'Non-Inventaire'),
+        category: product.product_group || 'Divers',
+        product_group: product.product_group || null,
         unit: product.unit || 'unité',
         price: product.selling_price || 0,
         cost_price: product.cost_price || 0,
@@ -673,7 +658,7 @@ const deleteMaterialFromModal = () => {
     onMaterialsChange([...added, ...safeMaterials]);
   };
 
-  // 🆕 NOUVELLE FONCTION - AJOUT RAPIDE PRODUIT NON-INVENTAIRE
+  // AJOUT RAPIDE D'UN NOUVEAU PRODUIT (fiche « commande spéciale » dans `products`)
       const saveQuickAddProduct = async () => {
         // Validation
         if (!quickAddForm.product_id || !quickAddForm.description) {
@@ -686,42 +671,32 @@ const deleteMaterialFromModal = () => {
             product_id: quickAddForm.product_id.trim().toUpperCase(),
             description: quickAddForm.description.trim().toUpperCase(),
             unit: quickAddForm.unit || 'UN',
-            product_group: 'Non-Inventaire',
+            product_group: 'Divers',
             selling_price: 0,
             cost_price: 0,
-            stock_qty: 0
+            stock_qty: 0,
+            is_non_inventory: true
           };
-      
-          console.log('💾 Sauvegarde produit non-inventaire:', nonInventoryData);
-      
-          // Vérifier si existe déjà
+
+          // Vérifier si le code existe déjà
           const { data: existingItem, error: checkError } = await supabase
-            .from('non_inventory_items')
+            .from('products')
             .select('*')
             .eq('product_id', nonInventoryData.product_id)
-            .single();
-      
-          if (checkError && checkError.code !== 'PGRST116') {
-            throw checkError;
-          }
-      
+            .maybeSingle();
+
+          if (checkError) throw checkError;
+
           let savedProduct;
           if (existingItem) {
-            // Mise à jour
-            const { data, error } = await supabase
-              .from('non_inventory_items')
-              .update(nonInventoryData)
-              .eq('product_id', nonInventoryData.product_id)
-              .select()
-              .single();
-            
-            if (error) throw error;
-            savedProduct = data;
-            console.log('✅ Produit mis à jour:', savedProduct);
+            // Le code existe déjà: on prend la fiche telle quelle. JAMAIS de mise à jour ici
+            // (ça remettrait le stock et les prix d'un produit existant à zéro).
+            savedProduct = existingItem;
+            alert(`Le produit ${existingItem.product_id} existe déjà dans l'inventaire: il est ajouté tel quel.`);
           } else {
             // Création
             const { data, error } = await supabase
-              .from('non_inventory_items')
+              .from('products')
               .insert([nonInventoryData])
               .select()
               .single();
@@ -741,8 +716,10 @@ const deleteMaterialFromModal = () => {
                 product_id: savedProduct.product_id,
                 description: savedProduct.description,
                 unit: savedProduct.unit,
-                product_group: 'Non-Inventaire',
-                selling_price: 0
+                product_group: savedProduct.product_group || 'Divers',
+                cost_price: parseFloat(savedProduct.cost_price) || 0,
+                selling_price: parseFloat(savedProduct.selling_price) || 0,
+                stock_qty: parseFloat(savedProduct.stock_qty) || 0
               },
               quantity: 1,
               unit: savedProduct.unit,
@@ -788,7 +765,7 @@ const deleteMaterialFromModal = () => {
           className="bg-orange-600 text-white px-3 py-2 rounded-lg hover:bg-orange-700 flex items-center text-sm"
         >
           <Plus className="mr-1" size={16} />
-          Produit Non-Inventaire
+          Nouveau produit
         </button>
         
         {/* Bouton existant */}
@@ -1291,7 +1268,7 @@ const deleteMaterialFromModal = () => {
                 <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">
                   Unité: {pendingProduct.unit || 'pcs'}
                 </p>
-                {pendingProduct.product_group !== 'Non-Inventaire' && (
+                {pendingProduct && (
                   <p className={`text-xs mt-1 font-medium ${
                     (pendingProduct.stock_qty || 0) <= 0
                       ? 'text-red-600 dark:text-red-400'
@@ -1412,13 +1389,13 @@ const deleteMaterialFromModal = () => {
         </div>
       )}
 
-      {/* 🆕 NOUVEAU MODAL - AJOUT RAPIDE PRODUIT NON-INVENTAIRE */}
+      {/* Fenêtre d'ajout rapide d'un nouveau produit */}
       {showQuickAddModal && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-[70]">
           <div className="bg-white dark:bg-gray-900 rounded-lg w-full max-w-lg">
             {/* Header */}
             <div className="bg-orange-600 text-white p-4 rounded-t-lg flex items-center justify-between">
-              <h3 className="text-lg font-semibold dark:text-gray-100">➕ Nouveau Produit Non-Inventaire</h3>
+              <h3 className="text-lg font-semibold dark:text-gray-100">➕ Nouveau produit</h3>
               <button
                 onClick={() => {
                   setShowQuickAddModal(false);

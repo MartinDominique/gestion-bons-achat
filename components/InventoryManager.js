@@ -8,9 +8,11 @@
  *              - Badge visuel Inventaire vs Non-inventaire
  *              - En main (stock_qty), En commande (AF), Réservé (BT/BL)
  *              - Modal unifié : Édition + Historique mouvements + Historique prix
- * @version 3.20.0
- * @date 2026-11-25
+ * @version 3.22.0
+ * @date 2026-11-28
  * @changelog
+ *   3.22.0 - Bouton « Nouveau produit » dans la barre d'outils (fenêtre components/inventory/NewProductModal.js): code, unité, description, fournisseur, coûtant CAD/USD, vendant, quantité de départ, « Tenu en stock »
+ *   3.21.0 - Un seul type de produit: fin des deux listes; case « Tenu en stock » dans la fiche (décochée = « Commande spéciale »), pastilles et compteurs selon cet attribut; plus aucune lecture de non_inventory_items
  *   3.20.0 - Panneau virtuel (PR 1): case « Panneau virtuel » dans la fiche (activation immédiate, décocher
  *            ne supprime rien) → onglet « Panneau » (PanelSpecPanel: dimensions, montage, dégagements,
  *            boîtier/fond de panneau, photos, aperçu à l'échelle); pastille « Panneau » sur les lignes
@@ -117,7 +119,9 @@ import AddToOrderButton from './order-list/AddToOrderButton';
 import AssociatedItemsButton from './associations/AssociatedItemsButton';
 import ProductAssociationsPanel from './associations/ProductAssociationsPanel';
 import ProductMergeModal from './inventory/ProductMergeModal';
+import NewProductModal from './inventory/NewProductModal';
 import PanelSpecPanel from './panel/PanelSpecPanel';
+import { STOCKED_FIELD_LABEL, STOCKED_LABEL, SPECIAL_ORDER_LABEL, NEW_PRODUCT_LABEL, stockKindLabel } from '../lib/constants/productStock';
 import CostPriceField, { useExchangeRate, UsdBadge } from './currency/CostPriceField';
 import { CURRENCY_CAD, CURRENCY_USD, safeCurrencyUpdates, formatRate, formatRateDate } from '../lib/utils/currency';
 import {
@@ -169,6 +173,8 @@ export default function InventoryManager() {
     cost_price: '',
     selling_price: '',
     stock_qty: '',
+    // Tenu en stock (false = commande spéciale, ancien « non-inventaire »)
+    stocked: true,
     // Achat en devise américaine — cost_price reste toujours en CAD
     purchase_currency: CURRENCY_CAD,
     cost_price_usd: '',
@@ -178,6 +184,8 @@ export default function InventoryManager() {
   const exchange = useExchangeRate();
   const [saving, setSaving] = useState(false);
   const [marginPercent, setMarginPercent] = useState('');
+  // Fenêtre « Nouveau produit »
+  const [showNewProduct, setShowNewProduct] = useState(false);
   const [modalTab, setModalTab] = useState('edit'); // 'edit', 'history', 'prices', 'associations', 'panel'
 
   // Panneau virtuel: statut par code ('ok' | 'missing' | 'inactive'), filtre de liste, état de la fiche
@@ -265,8 +273,8 @@ export default function InventoryManager() {
       setDisplayItems(items);
       setLoadMode('duplicates');
       setItemCount({
-        products: items.filter(i => i._source === 'products').length,
-        nonInventory: items.filter(i => i._source !== 'products').length,
+        products: items.filter(i => !i.is_non_inventory).length,
+        nonInventory: items.filter(i => !!i.is_non_inventory).length,
       });
       loadQuantities();
     } finally {
@@ -341,8 +349,8 @@ export default function InventoryManager() {
         setDisplayItems(result.data);
         setLoadMode('search');
         setItemCount({
-          products: result.data.filter(i => i._source === 'products').length,
-          nonInventory: result.data.filter(i => i._source === 'non_inventory').length,
+          products: result.data.filter(i => !i.is_non_inventory).length,
+          nonInventory: result.data.filter(i => !!i.is_non_inventory).length,
         });
       } else {
         console.error('Erreur recherche:', result.error);
@@ -367,8 +375,8 @@ export default function InventoryManager() {
         setDisplayItems(result.data);
         setLoadMode('all');
         setItemCount({
-          products: result.data.filter(i => i._source === 'products').length,
-          nonInventory: result.data.filter(i => i._source === 'non_inventory').length,
+          products: result.data.filter(i => !i.is_non_inventory).length,
+          nonInventory: result.data.filter(i => !!i.is_non_inventory).length,
         });
       } else {
         alert('Erreur lors du chargement: ' + result.error);
@@ -396,8 +404,8 @@ export default function InventoryManager() {
         setDisplayItems(result.data);
         setLoadMode('group');
         setItemCount({
-          products: result.data.filter(i => i._source === 'products').length,
-          nonInventory: result.data.filter(i => i._source === 'non_inventory').length,
+          products: result.data.filter(i => !i.is_non_inventory).length,
+          nonInventory: result.data.filter(i => !!i.is_non_inventory).length,
         });
       } else {
         alert('Erreur lors du chargement: ' + result.error);
@@ -454,8 +462,8 @@ export default function InventoryManager() {
       setDisplayItems(result.data);
       setLoadMode('panel');
       setItemCount({
-        products: result.data.filter(i => i._source === 'products').length,
-        nonInventory: result.data.filter(i => i._source === 'non_inventory').length,
+        products: result.data.filter(i => !i.is_non_inventory).length,
+        nonInventory: result.data.filter(i => !!i.is_non_inventory).length,
       });
     } catch (error) {
       console.error('Erreur filtre Panneau virtuel:', error);
@@ -614,19 +622,15 @@ export default function InventoryManager() {
     try {
       setLoading(true);
       setSearchTerm('');
-      const [{ data: products }, { data: nonInv }] = await Promise.all([
-        supabase.from('products').select('*').in('product_id', reservedIds),
-        supabase.from('non_inventory_items').select('*').in('product_id', reservedIds),
-      ]);
-      const merged = [
-        ...(products || []).map(p => ({ ...p, _source: 'products' })),
-        ...(nonInv || []).map(p => ({ ...p, _source: 'non_inventory' })),
-      ];
+      const { data: products, error: reservedErr } = await supabase
+        .from('products').select('*').in('product_id', reservedIds);
+      if (reservedErr) throw reservedErr;
+      const merged = (products || []).map(p => ({ ...p, _source: 'products' }));
       setDisplayItems(merged);
       setLoadMode('reserved');
       setItemCount({
-        products: (products || []).length,
-        nonInventory: (nonInv || []).length,
+        products: merged.filter(i => !i.is_non_inventory).length,
+        nonInventory: merged.filter(i => !!i.is_non_inventory).length,
       });
     } catch (err) {
       console.error('Erreur chargement items réservés:', err);
@@ -734,6 +738,7 @@ export default function InventoryManager() {
       cost_price: item.cost_price?.toString() || '',
       selling_price: item.selling_price?.toString() || '',
       stock_qty: item.stock_qty?.toString() || '',
+      stocked: !item.is_non_inventory,
       purchase_currency: item.purchase_currency === CURRENCY_USD ? CURRENCY_USD : CURRENCY_CAD,
       cost_price_usd: item.cost_price_usd != null ? item.cost_price_usd.toString() : '',
       fx_rate_used: item.fx_rate_used ?? null,
@@ -770,6 +775,7 @@ export default function InventoryManager() {
       cost_price: '',
       selling_price: '',
       stock_qty: '',
+      stocked: true,
       purchase_currency: CURRENCY_CAD,
       cost_price_usd: '',
       fx_rate_used: null,
@@ -781,8 +787,6 @@ export default function InventoryManager() {
 
   const saveChanges = async () => {
     if (!editingItem) return;
-
-    const isProduct = editingItem._source === 'products';
 
     try {
       setSaving(true);
@@ -801,7 +805,7 @@ export default function InventoryManager() {
           body: JSON.stringify({
             oldCode,
             newCode,
-            source: isProduct ? 'products' : 'non_inventory',
+            source: 'products',
           }),
         });
         const renameResult = await renameRes.json();
@@ -880,10 +884,15 @@ export default function InventoryManager() {
         changes.push(`Quantité: ${oldQty} → ${updates.stock_qty}`);
       }
 
-      const tableName = isProduct ? 'products' : 'non_inventory_items';
+      // Tenu en stock oui / non: simple attribut de la fiche (aucun effet sur le calcul du stock)
+      const wasStocked = !editingItem.is_non_inventory;
+      if (editForm.stocked !== wasStocked) {
+        updates.is_non_inventory = !editForm.stocked;
+        changes.push(`${STOCKED_FIELD_LABEL}: ${wasStocked ? 'oui' : 'non'} → ${editForm.stocked ? 'oui' : 'non'}`);
+      }
 
       const { data, error } = await supabase
-        .from(tableName)
+        .from('products')
         .update(updates)
         .eq('product_id', targetCode)
         .select();
@@ -929,7 +938,7 @@ export default function InventoryManager() {
               productId: targetCode,
               description: updates.description,
               changes: changes,
-              type: isProduct ? 'Inventaire' : 'Non-Inventaire'
+              type: editForm.stocked ? STOCKED_LABEL : SPECIAL_ORDER_LABEL
             })
           });
         } catch (emailError) {
@@ -965,9 +974,7 @@ export default function InventoryManager() {
 
   // ===== SUPPRESSION D'UNE FICHE (DOUBLONS) =====
   const deleteParams = (item) => {
-    const params = { source: item._source === 'products' ? 'products' : 'non_inventory', code: item.product_id };
-    if (item._source !== 'products' && item.id != null) params.id = item.id;
-    return params;
+    return { source: 'products', code: item.product_id };
   };
 
   // Ouvre la fenêtre et lance la vérification (mouvements, historique de prix, documents)
@@ -1023,8 +1030,8 @@ export default function InventoryManager() {
         return false;
       }));
       setItemCount(prev => ({
-        products: Math.max(0, prev.products - (item._source === 'products' ? 1 : 0)),
-        nonInventory: Math.max(0, prev.nonInventory - (item._source === 'products' ? 0 : 1)),
+        products: Math.max(0, prev.products - (item.is_non_inventory ? 0 : 1)),
+        nonInventory: Math.max(0, prev.nonInventory - (item.is_non_inventory ? 1 : 0)),
       }));
 
       setDeleteTarget(null);
@@ -1054,8 +1061,8 @@ export default function InventoryManager() {
       .filter(p => !isSameListItem(p, removed))
       .map(p => (isSameListItem(p, kept) && product ? { ...product, _source: kept._source } : p)));
     setItemCount(prev => ({
-      products: Math.max(0, prev.products - (removed._source === 'products' ? 1 : 0)),
-      nonInventory: Math.max(0, prev.nonInventory - (removed._source === 'products' ? 0 : 1)),
+      products: Math.max(0, prev.products - (removed.is_non_inventory ? 0 : 1)),
+      nonInventory: Math.max(0, prev.nonInventory - (removed.is_non_inventory ? 1 : 0)),
     }));
     setMergeItem(null);
     setDeleteTarget(null);
@@ -1197,6 +1204,17 @@ export default function InventoryManager() {
             <FolderOpen className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-4 h-4 pointer-events-none" />
           </div>
 
+          {/* Nouveau produit */}
+          <button
+            type="button"
+            onClick={() => setShowNewProduct(true)}
+            className="px-4 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium flex items-center justify-center gap-2 min-w-[140px] min-h-[44px]"
+            title="Créer une nouvelle fiche produit"
+          >
+            <Plus className="w-4 h-4" />
+            {NEW_PRODUCT_LABEL}
+          </button>
+
           {/* Bouton charger tout */}
           <button
             onClick={loadAll}
@@ -1278,10 +1296,10 @@ export default function InventoryManager() {
               {getModeLabel()}
             </span>
             <span className="text-xs bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 px-2 py-0.5 rounded-full">
-              {itemCount.products} inventaire
+              {itemCount.products} tenus en stock
             </span>
             <span className="text-xs bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 px-2 py-0.5 rounded-full">
-              {itemCount.nonInventory} non-inv.
+              {itemCount.nonInventory} commande spéciale
             </span>
             <span className="text-xs text-gray-500">
               ({panelFilter ? `${visibleItems.length} affichés sur ${displayItems.length}` : `${displayItems.length} total`})
@@ -1339,7 +1357,7 @@ export default function InventoryManager() {
             <div className="divide-y divide-gray-200 dark:divide-gray-700">
               {visibleItems.map((item) => {
                 const qty = quantityMap[item.product_id] || { onOrder: 0, reserved: 0 };
-                const isProduct = item._source === 'products';
+                const isProduct = !item.is_non_inventory;
                 const stockQty = parseInt(item.stock_qty) || 0;
                 return (
                   <div
@@ -1366,7 +1384,7 @@ export default function InventoryManager() {
                               ? 'bg-blue-50 dark:bg-blue-900/20 text-blue-600 dark:text-blue-300 border border-blue-200 dark:border-blue-700'
                               : 'bg-purple-50 dark:bg-purple-900/20 text-purple-600 dark:text-purple-300 border border-purple-200 dark:border-purple-700'
                           }`}>
-                            {isProduct ? 'Inventaire' : 'Non-inv.'}
+                            {isProduct ? STOCKED_LABEL : SPECIAL_ORDER_LABEL}
                           </span>
                           <UsdBadge currency={item.purchase_currency} costPriceUsd={item.cost_price_usd} />
                           {getDuplicatesOf(item).length > 0 && (
@@ -1775,6 +1793,22 @@ export default function InventoryManager() {
                       placeholder="0"
                     />
                   </div>
+
+                  {/* Tenu en stock oui / non (remplace l'ancienne liste « non-inventaire ») */}
+                  <label className="flex items-start gap-3 min-h-[44px] cursor-pointer rounded-lg border border-gray-200 dark:border-gray-700 p-3">
+                    <input
+                      type="checkbox"
+                      checked={!!editForm.stocked}
+                      onChange={(e) => setEditForm({...editForm, stocked: e.target.checked})}
+                      className="mt-0.5 h-5 w-5 rounded border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500"
+                    />
+                    <span className="text-sm">
+                      <span className="font-medium text-gray-900 dark:text-gray-100">{STOCKED_FIELD_LABEL}</span>
+                      <span className="block text-xs text-gray-500 dark:text-gray-400">
+                        Décoché = « {SPECIAL_ORDER_LABEL} »: produit commandé au besoin. La quantité en main est suivie de la même façon dans les deux cas.
+                      </span>
+                    </span>
+                  </label>
 
                   {/* Quantités en commande et réservé */}
                   {(() => {
@@ -2400,7 +2434,6 @@ export default function InventoryManager() {
           ? [['n-1', '1st'], ['n-2', '2nd'], ['n-3', '3rd']].filter(([, k]) =>
               check.product[`cost_price_${k}`] != null || check.product[`selling_price_${k}`] != null)
           : [];
-        const sourceLabel = (src) => (src === 'products' ? 'Inventaire' : 'Non-inventaire');
         return (
           <div className="fixed inset-0 bg-black bg-opacity-60 flex items-end sm:items-center justify-center z-[70] p-0 sm:p-4">
             <div className="bg-white dark:bg-gray-900 rounded-t-lg sm:rounded-lg w-full max-w-xl max-h-[92vh] flex flex-col">
@@ -2411,7 +2444,7 @@ export default function InventoryManager() {
                     Supprimer ce produit ?
                   </div>
                   <div className="text-xs opacity-90 truncate">
-                    {item.product_id} — {item.description} ({sourceLabel(item._source)})
+                    {item.product_id} — {item.description} ({stockKindLabel(item)})
                   </div>
                 </div>
                 <button
@@ -2457,7 +2490,7 @@ export default function InventoryManager() {
                         <ul className="mt-1 space-y-0.5 text-xs text-blue-800 dark:text-blue-300">
                           {twins.map((t, i) => (
                             <li key={`${t._source}-${t.id ?? t.product_id}-${i}`}>
-                              • {t.product_id} — {t.description || '(sans description)'} · {sourceLabel(t._source)} · en main {parseFloat(t.stock_qty) || 0} · vendant {formatCurrency(t.selling_price)}
+                              • {t.product_id} — {t.description || '(sans description)'} · {stockKindLabel(t)} · en main {parseFloat(t.stock_qty) || 0} · vendant {formatCurrency(t.selling_price)}
                             </li>
                           ))}
                         </ul>
@@ -2603,6 +2636,20 @@ export default function InventoryManager() {
           </div>
         );
       })()}
+
+      {/* Fenêtre « Nouveau produit » */}
+      {showNewProduct && (
+        <NewProductModal
+          userLabel={currentUser?.email ? currentUser.email.split('@')[0] : 'utilisateur'}
+          onClose={() => setShowNewProduct(false)}
+          onCreated={(product) => {
+            setShowNewProduct(false);
+            showToast(`Produit ${product.product_id} créé`, 'success');
+            // Affiche la nouvelle fiche: la recherche serveur se lance sur son code
+            setSearchTerm(product.product_id);
+          }}
+        />
+      )}
 
       {/* Fenêtre de fusion de doublons */}
       {mergeItem && (

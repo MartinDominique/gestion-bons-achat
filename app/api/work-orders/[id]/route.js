@@ -1,5 +1,6 @@
 // /app/api/work-orders/[id]/route.js
 // FICHIER COMPLET avec GET et PUT corrigés
+// 2026-11-28 - Fusion des items non-inventaire: les matériaux sont enrichis depuis `products` seulement
 
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '../../../../lib/supabaseAdmin';
@@ -95,17 +96,6 @@ export async function GET(request, { params }) {
             
             if (product) {
               material.product = product;
-            } else {
-              // Sinon chercher dans non_inventory_items
-              const { data: nonInvProduct } = await supabase
-                .from('non_inventory_items')
-                .select('*')
-                .eq('product_id', material.product_id)
-                .single();
-              
-              if (nonInvProduct) {
-                material.product = nonInvProduct;
-              }
             }
           } catch (err) {
             console.log(`Produit ${material.product_id} non trouvé`);
@@ -402,17 +392,6 @@ export async function PUT(request, { params }) {
             
             if (product) {
               material.product = product;
-            } else {
-              // Chercher dans non_inventory_items
-              const { data: nonInvProduct } = await supabase
-                .from('non_inventory_items')
-                .select('*')
-                .eq('product_id', material.product_id)
-                .single();
-              
-              if (nonInvProduct) {
-                material.product = nonInvProduct;
-              }
             }
           } catch (err) {
             console.log(`Produit ${material.product_id} non trouvé`);

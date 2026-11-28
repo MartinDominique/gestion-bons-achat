@@ -9,9 +9,10 @@
  *              - PriceUpdateModal: modal mise à jour prix
  *              - SupplierFormModal: formulaire fournisseur (dialog)
  *              - QuickSupplierModal: formulaire rapide fournisseur
- * @version 1.11.0
- * @date 2026-11-25
+ * @version 1.12.0
+ * @date 2026-11-28
  * @changelog
+ *   1.12.0 - Bouton et fenêtre « Nouveau produit » (remplace « Produit non-inventaire »)
  *   1.11.0 - Destinataire(s) courriel mémorisés avec l'AF (supplier_purchases.recipient_emails):
  *            en rouvrant l'AF, les cases cochées sont celles de l'envoi (avant: retour au
  *            contact principal → PDF réimprimé avec le mauvais contact). PDF: si plusieurs
@@ -971,7 +972,7 @@ export const ProductSearch = ({
           className="w-full sm:w-auto px-4 py-3 bg-orange-600 text-white rounded-lg hover:bg-orange-700 text-sm font-medium flex items-center justify-center"
         >
           <Plus className="w-4 h-4 mr-2" />
-          Produit Non-Inventaire
+          Nouveau produit
         </button>
         
         <button
@@ -1131,7 +1132,7 @@ export const NonInventoryModal = ({
         <div className="p-4 sm:p-6">
           <h3 className="text-lg font-semibold mb-4 text-orange-600 flex items-center">
             <Plus className="w-5 h-5 mr-2" />
-            Ajouter Produit Non-Inventaire
+            Nouveau produit
           </h3>
           
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -1293,7 +1294,7 @@ export const NonInventoryModal = ({
                   cost_price: '',
                   selling_price: '',
                   unit: 'Un',
-                  product_group: 'Non-Inventaire',
+                  product_group: 'Divers',
                   supplier: ''
                 });
                 setShowUsdCalculatorCost(false);

@@ -5,9 +5,10 @@
  *              - Déduction automatique du stock (products/non_inventory_items)
  *              - Création des mouvements d'inventaire (inventory_movements)
  *              - Génération PDF avec 2 copies (Client + STMT)
- * @version 1.2.1
- * @date 2026-03-07
+ * @version 1.2.2
+ * @date 2026-11-28
  * @changelog
+ *   1.2.2 - Fusion des items non-inventaire dans `products` (un seul type de produit): ne lit plus que la table `products`
  *   1.2.1 - Ajout attributs autoCorrect/autoCapitalize/spellCheck sur tous les champs texte
  *   1.2.0 - Ajout classes dark mode Tailwind CSS
  *   1.1.0 - Ajout déduction inventaire (stock_qty) et mouvements (inventory_movements) lors de la création du BL
@@ -474,35 +475,14 @@ const DeliverySlipModal = ({ isOpen, onClose, purchaseOrder, onRefresh }) => {
         if (qty === 0) continue;
 
         try {
-          // Déterminer la table (products ou non_inventory_items)
-          let tableName = 'products';
-          let productData = null;
-
-          // Essayer products d'abord
+          // Une seule table de produits depuis la fusion (2026-11-28)
+          const tableName = 'products';
           const { data: product, error: productError } = await supabase
             .from('products')
             .select('stock_qty, product_group, is_non_inventory')
             .eq('product_id', item.product_id)
             .single();
-
-          if (!productError && product) {
-            productData = product;
-            if (product.is_non_inventory) {
-              tableName = 'non_inventory_items';
-            }
-          } else {
-            // Essayer non_inventory_items
-            const { data: nonInvProduct, error: nonInvError } = await supabase
-              .from('non_inventory_items')
-              .select('stock_qty, product_group')
-              .eq('product_id', item.product_id)
-              .single();
-
-            if (!nonInvError && nonInvProduct) {
-              productData = nonInvProduct;
-              tableName = 'non_inventory_items';
-            }
-          }
+          const productData = !productError && product ? product : null;
 
           // Mettre à jour le stock
           if (productData) {

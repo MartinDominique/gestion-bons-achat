@@ -730,9 +730,11 @@ reason ('approved'|'manual'), label, snapshot (JSONB: réglages + pièces), user
 ```
 Copie créée par le serveur quand une disposition passe à `approved`, ou à la demande. 20 gardées par disposition.
 
-### products / non_inventory_items
+### products (un seul type de produit depuis 2026-11-28)
 ```sql
 product_id, description, unit, cost_price, selling_price, stock_qty,
+is_non_inventory,           -- « Tenu en stock » oui/non: false = tenu en stock, true = commande spéciale
+legacy_non_inventory_id,    -- id de l'ancienne fiche non_inventory_items (NULL = produit d'origine)
 cost_price_1st, cost_price_2nd, cost_price_3rd,
 selling_price_1st, selling_price_2nd, selling_price_3rd,
 supplier, product_group,
@@ -744,6 +746,10 @@ fx_rate_used, fx_fee_percent_used, fx_converted_at
 américain dans `cost_price_usd`; le CAD est recalculable au taux du jour (bouton « Recalculer USD »
 dans l'Inventaire). Aucun autre module n'a à connaître une seconde devise.
 **Historique des prix:** Lors d'une réception (AF ou directe), si le cost_price change, les anciens prix sont décalés (shift) dans les colonnes `_1st`, `_2nd`, `_3rd`. Voir `lib/utils/priceShift.js`.
+**Un seul type de produit:** les anciens « items non-inventaire » sont dans `products` avec `is_non_inventory = true`
+(« Commande spéciale »). C'est une **étiquette** (affichage, filtre): le stock est suivi de la même façon pour tous.
+Libellés dans `lib/constants/productStock.js`. La table `non_inventory_items` existe encore (filet + backup) mais
+**plus aucun code ne doit la lire ni l'écrire**; les mentions de cette table plus bas dans ce document sont historiques.
 
 ---
 
@@ -1327,9 +1333,21 @@ CRON_SECRET                   # Auth pour cron jobs
       `loadBillingMap()`; ne jamais réécrire `client_id` sur les documents existants
     - **Reste:** exécuter la migration, puis lier U2 → U1 dans la fiche client (sans migration: rien ne change)
 
+47. ~~**Un seul type de produit (fusion des items non-inventaire dans `products`)**~~ - ✅ COMPLÉTÉ (2026-11-28)
+    - Étape 1 du chantier « Catalogue produits » (suite: composant unique « Nouveau produit », catégories + marque,
+      ménage Acomba). Détail: RECOMMANDATIONS.md
+    - `supabase/migrations/20261128_merge_non_inventory_into_products.sql` — items copiés dans `products`
+      (`is_non_inventory = true`, codes inchangés, `legacy_non_inventory_id`); doublons de code: `products` fait foi,
+      stock additionné; `non_inventory_items` conservée, RLS resserrée. Additif, relançable, retour en arrière décrit
+    - `lib/constants/productStock.js` (nouveau) — « Tenu en stock » / « Commande spéciale » / « Nouveau produit »
+    - 36 fichiers: plus aucune lecture/écriture de `non_inventory_items`. Inventaire: case « Tenu en stock ».
+      Boutons « Nouveau produit » (BT/BL, Soumissions, AF) + bouton « Nouveau produit » dans la page Inventaire
+      (`components/inventory/NewProductModal.js`, base du futur composant unique)
+    - **Règle:** tout produit vit dans `products`. Ne jamais recréer de branchement « products sinon
+      non_inventory_items ». La création rapide ne modifie jamais une fiche existante
+    - **Reste:** exécuter la migration juste avant de fusionner la PR; plus tard, supprimer `non_inventory_items`
+
 ### À faire (priorité utilisateur)
-10. **Uniformiser inventaire / non-inventaire** - `non_inventory_items` date de l'import Acomba (plus utilisé);
-    tout ramener dans une seule table ou renommer. Voir `MIGRATION_FUSION_INVENTAIRE.md`
 6. **Statut soumissions** - Import partiel + changement auto "Acceptée" + ref croisée BA
 7. **Bandeau alertes** - BA orphelins / AF reçus sans livraison (reste Phase 3)
 8. **Multi-utilisateurs** - Préparer système permissions/RLS

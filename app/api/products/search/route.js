@@ -7,9 +7,10 @@
  *              - Support filtre par product_group
  *              - Mode "load all" pour charger tous les produits
  *              - Mode "load by group" pour charger un groupe spécifique
- * @version 1.1.0
- * @date 2026-08-27
+ * @version 1.2.0
+ * @date 2026-11-28
  * @changelog
+ *   1.2.0 - Un seul type de produit: recherche dans `products` seulement (max 50, paramètre limit)
  *   1.1.0 - Recherche tolérante: « p1540 » trouve « P1-540 » (tirets/accents ignorés)
  *   1.0.0 - Version initiale — recherche serveur inventaire
  */
@@ -37,7 +38,7 @@ export async function GET(request) {
       // Recherche tolérante: « p1540 » trouve « P1-540 » (tirets/accents ignorés)
       const searchColumns = ['product_id', 'description'];
 
-      // Recherche dans products (max 25)
+      // Recherche dans products (max 50)
       const { data: productsData, error: productsError } = await searchWithFallback(
         (orFilter) =>
           supabase
@@ -45,7 +46,7 @@ export async function GET(request) {
             .select('*')
             .or(orFilter)
             .order('product_id', { ascending: true })
-            .limit(25),
+            .limit(limit),
         search,
         searchColumns
       );
@@ -58,32 +59,7 @@ export async function GET(request) {
         );
       }
 
-      // Recherche dans non_inventory_items (max 25)
-      const { data: nonInvData, error: nonInvError } = await searchWithFallback(
-        (orFilter) =>
-          supabase
-            .from('non_inventory_items')
-            .select('*')
-            .or(orFilter)
-            .order('product_id', { ascending: true })
-            .limit(25),
-        search,
-        searchColumns
-      );
-
-      if (nonInvError) {
-        console.error('Erreur recherche non_inventory_items:', nonInvError);
-        return NextResponse.json(
-          { success: false, error: nonInvError.message },
-          { status: 500 }
-        );
-      }
-
-      // Combiner avec tag source
-      const results = [
-        ...(productsData || []).map(p => ({ ...p, _source: 'products' })),
-        ...(nonInvData || []).map(p => ({ ...p, _source: 'non_inventory' })),
-      ];
+      const results = (productsData || []).map(p => ({ ...p, _source: 'products' }));
 
       return NextResponse.json({
         success: true,
@@ -120,23 +96,7 @@ export async function GET(request) {
         page++;
       }
 
-      // Charger non_inventory_items
-      const { data: nonInvData, error: nonInvError } = await supabase
-        .from('non_inventory_items')
-        .select('*')
-        .order('product_id', { ascending: true });
-
-      if (nonInvError) {
-        return NextResponse.json(
-          { success: false, error: nonInvError.message },
-          { status: 500 }
-        );
-      }
-
-      const results = [
-        ...allProducts.map(p => ({ ...p, _source: 'products' })),
-        ...(nonInvData || []).map(p => ({ ...p, _source: 'non_inventory' })),
-      ];
+      const results = allProducts.map(p => ({ ...p, _source: 'products' }));
 
       return NextResponse.json({
         success: true,
@@ -163,24 +123,7 @@ export async function GET(request) {
         );
       }
 
-      // Charger non_inventory_items du groupe
-      const { data: nonInvData, error: nonInvError } = await supabase
-        .from('non_inventory_items')
-        .select('*')
-        .eq('product_group', group)
-        .order('product_id', { ascending: true });
-
-      if (nonInvError) {
-        return NextResponse.json(
-          { success: false, error: nonInvError.message },
-          { status: 500 }
-        );
-      }
-
-      const results = [
-        ...(productsData || []).map(p => ({ ...p, _source: 'products' })),
-        ...(nonInvData || []).map(p => ({ ...p, _source: 'non_inventory' })),
-      ];
+      const results = (productsData || []).map(p => ({ ...p, _source: 'products' }));
 
       return NextResponse.json({
         success: true,

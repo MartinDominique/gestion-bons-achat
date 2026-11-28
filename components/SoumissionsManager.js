@@ -6,9 +6,10 @@
  *              - Recherche produits (tolérante aux tirets/accents), calcul taxes QC, gestion fichiers
  *              - Modal « Modifier l'article »: calculateur de marge, ajustement du stock
  *                et répercussion des prix dans la fiche inventaire
- * @version 2.7.0
- * @date 2026-11-04
+ * @version 2.8.0
+ * @date 2026-11-28
  * @changelog
+ *   2.8.0 - Un seul type de produit: recherche et création rapide dans `products` (« Nouveau produit »); un code déjà existant est ajouté tel quel sans modifier sa fiche; pastille « Cmd spéciale »
  *   2.7.0 - Conditions générales unifiées (lib/constants/paymentTerms): « Paiement: <condition
  *           de la fiche client, sinon défaut des Paramètres> » + nouvelle ligne « Intérêts de
  *           18 %/an (1,5 %/mois) sur tout solde en souffrance après l'échéance. » (taux des
@@ -555,47 +556,22 @@ export default function SoumissionsManager() {
     
     // Recherche tolérante: « p1540 » trouve « P1-540 » (tirets/accents ignorés)
     const searchColumns = ['description', 'product_id', 'product_group'];
-    const [inventoryProducts, nonInventoryItems] = await Promise.all([
-      searchWithFallback(
-        (orFilter) =>
-          supabase
-            .from('products')
-            .select('*')
-            .or(orFilter)
-            .order('description', { ascending: true })
-            .limit(30),
-        searchTerm,
-        searchColumns
-      ),
+    // Une seule table de produits depuis la fusion du 2026-11-28
+    const inventoryProducts = await searchWithFallback(
+      (orFilter) =>
+        supabase
+          .from('products')
+          .select('*')
+          .or(orFilter)
+          .order('description', { ascending: true })
+          .limit(50),
+      searchTerm,
+      searchColumns
+    );
 
-      searchWithFallback(
-        (orFilter) =>
-          supabase
-            .from('non_inventory_items')
-            .select('*')
-            .or(orFilter)
-            .order('description', { ascending: true })
-            .limit(20),
-        searchTerm,
-        searchColumns
-      )
-    ]);
+    console.log('📦 Produits trouvés:', inventoryProducts.data?.length || 0);
 
-    console.log('📦 Inventaire trouvé:', inventoryProducts.data?.length || 0);
-    console.log('🏷️ Non-inventaire trouvé:', nonInventoryItems.data?.length || 0);
-
-    const allProducts = [
-      ...(inventoryProducts.data || []),
-      ...(nonInventoryItems.data || []).map(item => ({
-        ...item,
-        is_non_inventory: true,
-        stock_qty: item.stock_qty || 0,
-        selling_price: item.selling_price || 0,
-        cost_price: item.cost_price || 0,
-        unit: item.unit || 'Un',
-        product_group: item.product_group || 'Non-Inventaire'
-      }))
-    ];
+    const allProducts = [...(inventoryProducts.data || [])];
 
     allProducts.sort((a, b) => a.description.localeCompare(b.description));
     console.log('📋 Total combiné:', allProducts.length);
@@ -922,14 +898,11 @@ export default function SoumissionsManager() {
   };
 
   /**
-   * Retrouve la fiche inventaire d'un produit, quelle que soit la table
-   * (products / non_inventory_items). Le drapeau is_non_inventory n'est pas
-   * fiable sur les anciennes lignes: on essaie donc les deux tables.
+   * Retrouve la fiche produit (une seule table, `products`, depuis la fusion
+   * du 2026-11-28).
    */
-  const resolveInventoryRow = async (productId, preferNonInventory) => {
-    const tables = preferNonInventory
-      ? ['non_inventory_items', 'products']
-      : ['products', 'non_inventory_items'];
+  const resolveInventoryRow = async (productId) => {
+    const tables = ['products'];
 
     for (const table of tables) {
       const { data, error } = await supabase
@@ -1185,7 +1158,9 @@ export default function SoumissionsManager() {
         selling_price: parseFloat(quickProductForm.selling_price),
         cost_price: parseFloat(quickProductForm.cost_price),
         unit: quickProductForm.unit,
-        product_group: quickProductForm.product_group || 'Non-Inventaire',
+        product_group: quickProductForm.product_group || 'Divers',
+        stock_qty: 0,
+        is_non_inventory: true,
         ...(await safeCurrencyUpdates(supabase, {
           currency: quickProductForm.purchase_currency,
           usdAmount: quickProductForm.cost_price_usd,
@@ -1194,47 +1169,37 @@ export default function SoumissionsManager() {
         }))
       };
 
-      console.log('💾 Sauvegarde dans non_inventory_items:', nonInventoryData);
-
       const { data: existingItem, error: checkError } = await supabase
-        .from('non_inventory_items')
+        .from('products')
         .select('*')
         .eq('product_id', nonInventoryData.product_id)
-        .single();
+        .maybeSingle();
 
-      if (checkError && checkError.code !== 'PGRST116') {
-        throw checkError;
-      }
+      if (checkError) throw checkError;
 
       let result;
+      let alreadyExisted = false;
       if (existingItem) {
-        const { data, error } = await supabase
-          .from('non_inventory_items')
-          .update(nonInventoryData)
-          .eq('product_id', nonInventoryData.product_id)
-          .select();
-        result = data;
-        if (error) throw error;
-        console.log('✅ Produit non-inventaire mis à jour:', data[0]);
+        // Le code existe déjà: la fiche n'est PAS modifiée ici (ses prix et son stock
+        // restent ceux de l'inventaire). Les prix se changent via « Modifier l'article ».
+        result = [existingItem];
+        alreadyExisted = true;
       } else {
         const { data, error } = await supabase
-          .from('non_inventory_items')
+          .from('products')
           .insert([nonInventoryData])
           .select();
         result = data;
         if (error) throw error;
-        console.log('✅ Nouveau produit non-inventaire créé:', data[0]);
+        console.log('✅ Nouveau produit créé:', data[0]);
       }
 
       if (result && result.length > 0) {
-        const savedItem = {
-          ...result[0],
-          is_non_inventory: true,
-          stock_qty: 0
-        };
-        addItemToSubmission(savedItem, 1);
+        addItemToSubmission(result[0], 1);
         const notification = document.createElement('div');
-        notification.innerHTML = '✅ Produit non-inventaire sauvegardé !';
+        notification.innerHTML = alreadyExisted
+          ? '⚠️ Ce code existe déjà: produit de l\'inventaire ajouté tel quel'
+          : '✅ Nouveau produit sauvegardé !';
         notification.style.cssText = `
           position: fixed; top: 20px; right: 20px;
           background: #10b981; color: white;
@@ -1260,7 +1225,7 @@ export default function SoumissionsManager() {
         selling_price: parseFloat(quickProductForm.selling_price),
         cost_price: parseFloat(quickProductForm.cost_price),
         unit: quickProductForm.unit,
-        product_group: quickProductForm.product_group || 'Non-Inventaire',
+        product_group: quickProductForm.product_group || 'Divers',
         stock_qty: 0,
         is_non_inventory: true
       };
@@ -1276,7 +1241,7 @@ export default function SoumissionsManager() {
       selling_price: '',
       cost_price: '',
       unit: 'Un',
-      product_group: 'Non-Inventaire',
+      product_group: 'Divers',
       purchase_currency: CURRENCY_CAD,
       cost_price_usd: ''
     });
@@ -2581,7 +2546,7 @@ const cleanupFilesForSubmission = async (files) => {
                       className="w-full sm:w-auto px-4 py-3 bg-orange-600 text-white rounded-lg hover:bg-orange-700 text-sm font-medium flex items-center justify-center"
                     >
                       <Plus className="w-4 h-4 mr-2" />
-                      Produit Non-Inventaire
+                      Nouveau produit
                     </button>
                   </div>
 
@@ -2627,7 +2592,7 @@ const cleanupFilesForSubmission = async (files) => {
                                   {product.product_id} - {product.description}
                                   {product.is_non_inventory && (
                                   <span className="ml-2 bg-orange-100 dark:bg-orange-900/40 text-orange-800 dark:text-orange-200 px-2 py-1 rounded text-xs font-medium">
-                                  🏷️ Service
+                                  Cmd spéciale
                                   </span>
                                   )}
                                   </h4>
@@ -2745,7 +2710,7 @@ const cleanupFilesForSubmission = async (files) => {
                     <div className="bg-white dark:bg-gray-900 rounded-lg w-full max-w-2xl max-h-[90vh] overflow-y-auto">
                       <div className="p-4 sm:p-6">
                         <h3 className="text-lg font-semibold mb-4 text-orange-600 dark:text-orange-400">
-                          ➕ Ajouter Produit Non-Inventaire
+                          ➕ Nouveau produit
                         </h3>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                           <div>

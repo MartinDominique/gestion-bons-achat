@@ -7,9 +7,10 @@
  *                table products/non_inventory_items (les lignes BT/BL/Soum. ne portent
  *                pas ces champs). Fusionne les doublons en attente (même code produit)
  *                en additionnant les quantités.
- * @version 1.2.0
- * @date 2026-08-06
+ * @version 1.2.1
+ * @date 2026-11-28
  * @changelog
+ *   1.2.1 - Fusion des items non-inventaire dans `products` (un seul type de produit): ne lit plus que la table `products`
  *   1.2.0 - Ajout « En commande » (inv_on_order): quantité sur les AF actifs
  *           (ordered/partial), même logique que /api/inventory/reservations.
  *   1.1.0 - GET enrichit chaque item avec l'inventaire vivant (qté en main + coûtant
@@ -44,15 +45,6 @@ async function lookupProduct(code) {
     .maybeSingle();
 
   if (data) return { ...data, _source: 'products' };
-
-  // 2. Non-inventaire (supplier absent de cette table → null)
-  const { data: ni } = await supabaseAdmin
-    .from('non_inventory_items')
-    .select('product_id, description, unit, cost_price')
-    .eq('product_id', codeStr)
-    .maybeSingle();
-
-  if (ni) return { ...ni, supplier: null, _source: 'non_inventory' };
 
   return null;
 }
@@ -103,14 +95,10 @@ export async function GET(request) {
 
     if (codes.length > 0) {
       const codeSet = new Set(codes);
-      const [prodRes, nonInvRes, afRes] = await Promise.all([
+      const [prodRes, afRes] = await Promise.all([
         supabaseAdmin
           .from('products')
-          .select('product_id, stock_qty, cost_price, selling_price')
-          .in('product_id', codes),
-        supabaseAdmin
-          .from('non_inventory_items')
-          .select('product_id, cost_price, selling_price')
+          .select('product_id, stock_qty, cost_price, selling_price, is_non_inventory')
           .in('product_id', codes),
         // « En commande »: quantités sur les AF actifs (ordered/partial), items en JSONB.
         // Même logique que /api/inventory/reservations (clé = product_id || product_code).
@@ -138,20 +126,8 @@ export async function GET(request) {
           stock_qty: p.stock_qty,
           cost_price: p.cost_price,
           selling_price: p.selling_price,
-          is_non_inventory: false,
+          is_non_inventory: !!p.is_non_inventory,
         });
-      });
-      // Non-inventaire: pas de stock; ne pas écraser un produit d'inventaire existant.
-      (nonInvRes.data || []).forEach((n) => {
-        const key = String(n.product_id).trim();
-        if (!invMap.has(key)) {
-          invMap.set(key, {
-            stock_qty: null,
-            cost_price: n.cost_price,
-            selling_price: n.selling_price,
-            is_non_inventory: true,
-          });
-        }
       });
 
       items.forEach((it) => {

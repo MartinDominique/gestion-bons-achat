@@ -8,9 +8,10 @@
  *                       changement de prix, donc « Hist. Prix » reste fidèle.
  *              Le prix VENDANT n'est jamais touché: c'est une décision commerciale,
  *              pas une conséquence du taux de change.
- * @version 1.0.0
- * @date 2026-08-27
+ * @version 1.0.1
+ * @date 2026-11-28
  * @changelog
+ *   1.0.1 - Fusion des items non-inventaire dans `products` (un seul type de produit): ne lit plus que la table `products`
  *   1.0.0 - Version initiale (achats en USD)
  */
 
@@ -22,7 +23,7 @@ import { convertUsdToCad, CURRENCY_USD, DEFAULT_FX_FEE_PERCENT } from '../../../
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
-const TABLES = ['products', 'non_inventory_items'];
+const TABLES = ['products'];
 
 async function loadUsdItems() {
   const items = [];

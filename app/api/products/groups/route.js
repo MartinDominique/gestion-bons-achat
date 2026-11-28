@@ -3,9 +3,10 @@
  * @description API pour récupérer les groupes de produits distincts
  *              - Combine les groupes de products et non_inventory_items
  *              - Retourne une liste triée alphabétiquement
- * @version 1.1.0
- * @date 2026-11-03
+ * @version 1.1.1
+ * @date 2026-11-28
  * @changelog
+ *   1.1.1 - Fusion des items non-inventaire dans `products` (un seul type de produit): ne lit plus que la table `products`
  *   1.1.0 - `export const dynamic = 'force-dynamic'`: sans cette directive, Next.js 14
  *           met en cache statique une route GET() sans paramètre => la liste des groupes
  *           restait figée à l'état du dernier déploiement (même bug que reservations v1.2.0)
@@ -35,29 +36,9 @@ export async function GET() {
       );
     }
 
-    // Récupérer les groupes distincts des non_inventory_items
-    const { data: nonInvGroups, error: niError } = await supabase
-      .from('non_inventory_items')
-      .select('product_group')
-      .not('product_group', 'is', null)
-      .not('product_group', 'eq', '');
-
-    if (niError) {
-      console.error('Erreur groups non_inventory:', niError);
-      return NextResponse.json(
-        { success: false, error: niError.message },
-        { status: 500 }
-      );
-    }
-
-    // Combiner et dédupliquer
+    // Dédupliquer
     const allGroups = new Set();
     (productGroups || []).forEach(row => {
-      if (row.product_group && row.product_group.trim()) {
-        allGroups.add(row.product_group.trim());
-      }
-    });
-    (nonInvGroups || []).forEach(row => {
       if (row.product_group && row.product_group.trim()) {
         allGroups.add(row.product_group.trim());
       }

@@ -3,9 +3,10 @@
  * @description API pour un Bon de Livraison spécifique
  *              - GET: Récupérer un BL avec toutes ses relations + refs parent/child BO
  *              - PUT: Mettre à jour un BL (avec support backorder)
- * @version 1.3.0
- * @date 2026-04-10
+ * @version 1.3.1
+ * @date 2026-11-28
  * @changelog
+ *   1.3.1 - Fusion des items non-inventaire dans `products` (un seul type de produit): ne lit plus que la table `products`
  *   1.3.0 - GET: charge client_po_items du BA lié pour accès aux prix BA dans facturation
  *   1.2.0 - Fix: INSERT matériaux résilient — retry sans colonnes BO si INSERT échoue
  *   1.1.1 - Fix: permettre quantité 0 dans matériaux (|| 1 convertissait 0 en 1)
@@ -61,16 +62,6 @@ export async function GET(request, { params }) {
 
             if (product) {
               material.product = product;
-            } else {
-              const { data: nonInvProduct } = await supabase
-                .from('non_inventory_items')
-                .select('*')
-                .eq('product_id', material.product_id)
-                .single();
-
-              if (nonInvProduct) {
-                material.product = nonInvProduct;
-              }
             }
           } catch (err) {
             console.log(`Produit ${material.product_id} non trouvé`);
@@ -315,16 +306,6 @@ export async function PUT(request, { params }) {
 
             if (product) {
               material.product = product;
-            } else {
-              const { data: nonInvProduct } = await supabase
-                .from('non_inventory_items')
-                .select('*')
-                .eq('product_id', material.product_id)
-                .single();
-
-              if (nonInvProduct) {
-                material.product = nonInvProduct;
-              }
             }
           } catch (err) {
             console.log(`Produit ${material.product_id} non trouvé`);

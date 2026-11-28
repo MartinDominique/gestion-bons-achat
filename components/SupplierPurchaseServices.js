@@ -2,9 +2,10 @@
  * @file components/SupplierPurchaseServices.js
  * @description Services pour la gestion des achats fournisseurs (AF)
  *              PDF standardisé via pdf-common.js, envoi email, CRUD Supabase
- * @version 2.5.0
- * @date 2026-11-25
+ * @version 2.5.1
+ * @date 2026-11-28
  * @changelog
+ *   2.5.1 - Fusion des items non-inventaire dans `products` (un seul type de produit): ne lit plus que la table `products`
  *   2.5.0 - PDF AF: plusieurs destinataires cochés → tous imprimés (supplier.pdf_contacts).
  *           create/updateSupplierPurchase: enregistrent recipient_emails; si la colonne
  *           n'existe pas encore (migration non passée), l'AF est sauvegardé sans elle
@@ -560,7 +561,6 @@ export const searchProducts = async (searchTerm) => {
     // Lancer toutes les requêtes en parallèle pour la performance
     const [
       { data: inventoryProducts, error: error1 },
-      { data: nonInventoryProducts, error: error2 },
       { data: afPurchases },
       { data: draftWorkOrders },
       { data: draftDeliveryNotes },
@@ -574,19 +574,7 @@ export const searchProducts = async (searchTerm) => {
             .select('*')
             .or(orFilter)
             .order('description', { ascending: true })
-            .limit(25),
-        searchTerm,
-        ['description', 'product_id']
-      ),
-      // 2. Recherche produits non-inventaire (tolérante)
-      searchWithFallback(
-        (orFilter) =>
-          supabase
-            .from('non_inventory_items')
-            .select('*')
-            .or(orFilter)
-            .order('description', { ascending: true })
-            .limit(25),
+            .limit(50),
         searchTerm,
         ['description', 'product_id']
       ),
@@ -613,7 +601,6 @@ export const searchProducts = async (searchTerm) => {
     ]);
 
     if (error1) throw error1;
-    if (error2) throw error2;
 
     // Calculer les quantités en commande et réservées par product_id
     const qtyMap = {};
@@ -676,11 +663,7 @@ export const searchProducts = async (searchTerm) => {
     const combinedResults = [
       ...(inventoryProducts || []).map(item => {
         const qty = qtyMap[item.product_id] || { onOrder: 0, reserved: 0 };
-        return { ...item, type: 'inventory', on_order: qty.onOrder, reserved: qty.reserved };
-      }),
-      ...(nonInventoryProducts || []).map(item => {
-        const qty = qtyMap[item.product_id] || { onOrder: 0, reserved: 0 };
-        return { ...item, type: 'non_inventory', on_order: qty.onOrder, reserved: qty.reserved };
+        return { ...item, type: item.is_non_inventory ? 'non_inventory' : 'inventory', on_order: qty.onOrder, reserved: qty.reserved };
       })
     ];
 

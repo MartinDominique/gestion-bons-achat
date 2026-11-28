@@ -17,9 +17,10 @@
  *              Historique de prix: FUSIONNÉ — le prix actuel de la fiche conservée reste le prix
  *              actuel; les prix précédents des 2 fiches + le prix actuel de la fiche retirée sont
  *              classés du plus récent au plus ancien et les 3 plus récents sont gardés (n-1/n-2/n-3).
- * @version 1.2.0
- * @date 2026-11-25
+ * @version 1.2.1
+ * @date 2026-11-28
  * @changelog
+ *   1.2.1 - Une seule table (`products`): fiches identifiées par leur code
  *   1.2.0 - Dispositions du Panneau virtuel (panel_layouts: pièces + boîtier retenu) transférées au code gardé
  *   1.1.0 - Fiche « Panneau virtuel » (panel_specs) transférée au code gardé (celle du code gardé
  *           prime si les deux en ont une); table quote_items retirée (supprimée de la base, jamais utilisée)
@@ -58,19 +59,18 @@ const fail = (message, status = 400, details) =>
   NextResponse.json({ success: false, error: message, ...(details ? { details } : {}) }, { status });
 
 const normRef = (ref) => ({
-  source: ref?.source === 'non_inventory' ? 'non_inventory' : 'products',
+  source: 'products',
   code: ref?.code || '',
   id: ref?.id ?? null,
 });
 
-const tableFor = (source) => (source === 'non_inventory' ? 'non_inventory_items' : 'products');
+// Depuis la fusion des items non-inventaire (2026-11-28): une seule table, `products`.
+const tableFor = () => 'products';
 
-/** Retrouve UNE fiche (products: product_id; non_inventory_items: id si fourni). */
+/** Retrouve UNE fiche par son code (clé primaire de products). */
 async function loadProduct(ref) {
   let query = supabaseAdmin.from(tableFor(ref.source)).select('*');
-  query = ref.source === 'non_inventory' && ref.id != null && ref.id !== ''
-    ? query.eq('id', ref.id)
-    : query.eq('product_id', ref.code);
+  query = query.eq('product_id', ref.code);
   const { data, error } = await query;
   if (error) throw error;
   if (!data || data.length === 0) return { error: `Produit « ${ref.code} » introuvable.`, status: 404 };
@@ -82,11 +82,7 @@ async function loadProduct(ref) {
 
 function validatePair(fromRef, toRef) {
   if (!fromRef.code || !toRef.code) return 'Les deux produits (à retirer et à conserver) sont requis.';
-  const sameRow = fromRef.source === toRef.source && (
-    fromRef.source === 'non_inventory' && fromRef.id != null && toRef.id != null
-      ? String(fromRef.id) === String(toRef.id)
-      : fromRef.code === toRef.code
-  );
+  const sameRow = fromRef.code === toRef.code;
   if (sameRow) return 'Impossible de fusionner une fiche avec elle-même.';
   return null;
 }
@@ -341,9 +337,7 @@ export async function POST(request) {
 
     // 2. Fiche conservée: stock additionné, description choisie, historique de prix fusionné
     const toTable = tableFor(toRef.source);
-    const toMatch = (q) => (toRef.source === 'non_inventory' && to.row.id != null
-      ? q.eq('id', to.row.id)
-      : q.eq('product_id', newCode));
+    const toMatch = (q) => q.eq('product_id', newCode);
     const oldStock = parseFloat(to.row.stock_qty) || 0;
     const fromStock = parseFloat(from.row.stock_qty) || 0;
     const newStock = addStock ? oldStock + fromStock : oldStock;
@@ -370,9 +364,7 @@ export async function POST(request) {
     // 3. Suppression de la fiche retirée (en dernier)
     const fromTable = tableFor(fromRef.source);
     let del = supabaseAdmin.from(fromTable).delete();
-    del = fromRef.source === 'non_inventory' && from.row.id != null
-      ? del.eq('id', from.row.id)
-      : del.eq('product_id', oldCode);
+    del = del.eq('product_id', oldCode);
     const { data: deleted, error: delErr } = await del.select('product_id');
 
     if (delErr || !deleted || deleted.length === 0) {

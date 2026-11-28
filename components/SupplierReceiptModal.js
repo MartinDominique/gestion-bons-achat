@@ -5,9 +5,10 @@
  *              - Met à jour le stock (products / non_inventory_items)
  *              - Crée les mouvements d'inventaire (IN)
  *              - Décale l'historique des prix (shift) si le cost_price change
- * @version 1.3.0
- * @date 2026-08-27
+ * @version 1.3.1
+ * @date 2026-11-28
  * @changelog
+ *   1.3.1 - Un seul type de produit: stock lu et mis à jour dans `products` pour toutes les lignes (y compris les anciens AF marqués non-inventaire)
  *   1.3.0 - Achats en USD: la devise d'achat de la ligne d'AF (et le coûtant USD) est
  *           reportée sur la fiche produit à la réception, pour garder le badge USD
  *           et permettre le recalcul quand le taux change.
@@ -108,8 +109,8 @@ export default function SupplierReceiptModal({
       });
       
       // Charger le stock actuel de tous les produits concernés (products)
-      const productIds = (purchase.items || []).filter(item => !item.is_non_inventory).map(item => item.product_id);
-      const nonInventoryIds = (purchase.items || []).filter(item => item.is_non_inventory).map(item => item.product_id);
+      // Une seule table de produits depuis la fusion (2026-11-28)
+      const productIds = (purchase.items || []).map(item => item.product_id).filter(Boolean);
       
       let stockByProduct = {};
       
@@ -125,22 +126,6 @@ export default function SupplierReceiptModal({
         }
         
         (productsStock || []).forEach(p => {
-          stockByProduct[p.product_id] = parseFloat(p.stock_qty) || 0;
-        });
-      }
-      
-      // Charger stock des non_inventory_items
-      if (nonInventoryIds.length > 0) {
-        const { data: nonInventoryStock, error: nonInvError } = await supabase
-          .from('non_inventory_items')
-          .select('product_id, stock_qty')
-          .in('product_id', nonInventoryIds);
-        
-        if (nonInvError) {
-          console.error('Erreur chargement stock non_inventory:', nonInvError);
-        }
-        
-        (nonInventoryStock || []).forEach(p => {
           stockByProduct[p.product_id] = parseFloat(p.stock_qty) || 0;
         });
       }
@@ -297,9 +282,9 @@ export default function SupplierReceiptModal({
         // Continuer quand même, les mouvements peuvent échouer si le produit n'existe pas
       }
       
-      // 3. Mettre à jour le stock + décalage prix dans la bonne table (products ou non_inventory_items)
+      // 3. Mettre à jour le stock + décalage prix (table products)
       for (const item of itemsToReceive) {
-        const tableName = item.is_non_inventory ? 'non_inventory_items' : 'products';
+        const tableName = 'products';
 
         // Récupérer le produit actuel (stock + prix pour le shift)
         const { data: product, error: productError } = await supabase
@@ -534,7 +519,7 @@ export default function SupplierReceiptModal({
                           </span>
                           {item.is_non_inventory && (
                             <span className="bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 text-xs px-2 py-0.5 rounded-full">
-                              Non-inv.
+                              Cmd spéciale
                             </span>
                           )}
                           {item.quantity_remaining === 0 && (

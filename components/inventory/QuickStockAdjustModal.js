@@ -17,9 +17,10 @@
  *              - Avis: liste des autres BT/BL brouillons qui contiennent ce produit
  *                (leur prix n'est jamais modifié).
  *              - Produit non-inventaire: section Prix seulement.
- * @version 2.0.0
- * @date 2026-11-27
+ * @version 2.0.1
+ * @date 2026-11-28
  * @changelog
+ *   2.0.1 - Un seul type de produit: stock et prix ajustables pour tous les produits (table `products`)
  *   2.0.0 - Section « Prix » (coûtant CAD/USD, vendant, marge, 27/30/35 %), historique des prix,
  *           report du vendant sur la ligne du BT/BL, avis « aussi dans d'autres brouillons »,
  *           produits non-inventaire acceptés (prix seulement). Stock et prix sont indépendants:
@@ -49,9 +50,9 @@ const toNumber = (raw) => {
 const formatQty = (n) =>
   new Intl.NumberFormat('fr-CA', { maximumFractionDigits: 4 }).format(n || 0);
 
-// Localise la fiche: products d'abord, puis non_inventory_items.
+// Localise la fiche produit (une seule table depuis la fusion du 2026-11-28).
 async function findProduct(code) {
-  for (const table of ['products', 'non_inventory_items']) {
+  for (const table of ['products']) {
     const { data, error } = await supabase
       .from(table)
       .select('*')
@@ -404,7 +405,7 @@ export default function QuickStockAdjustModal({
               <Package size={20} /> {isInventory ? 'Ajuster stock / prix' : 'Ajuster les prix'}
             </h3>
             <p className="text-sm text-orange-50">
-              {isInventory ? 'Stock en main, coûtant et vendant' : 'Coûtant et vendant (produit non-inventaire)'}
+              {isInventory ? 'Stock en main, coûtant et vendant' : 'Coûtant et vendant'}
             </p>
           </div>
           <button

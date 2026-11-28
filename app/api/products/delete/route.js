@@ -11,9 +11,10 @@
  *                (traçabilité): si un doublon du même code reste, ils y demeurent rattachés
  *              - Les liens « As » ne sont retirés que si plus aucune fiche ne porte ce code
  *              - supabaseAdmin (bypass RLS: work_order_materials est illisible côté client)
- * @version 1.1.0
- * @date 2026-11-25
+ * @version 1.1.1
+ * @date 2026-11-28
  * @changelog
+ *   1.1.1 - Une seule table (`products`): fiche identifiée par son code
  *   1.1.0 - Retire aussi la fiche « Panneau virtuel » (panel_specs + photos) quand plus aucune fiche
  *           produit ne porte le code
  *   1.0.0 - Version initiale
@@ -32,7 +33,8 @@ const PRICE_HISTORY_FIELDS = [
   'selling_price_1st', 'selling_price_2nd', 'selling_price_3rd',
 ];
 
-const tableFor = (source) => (source === 'non_inventory' ? 'non_inventory_items' : 'products');
+// Depuis la fusion des items non-inventaire (2026-11-28): une seule table, `products`.
+const tableFor = () => 'products';
 
 // Échappe les jokers de LIKE pour une comparaison insensible à la casse exacte
 const escapeLike = (value) => String(value).replace(/[\\%_]/g, (c) => `\\${c}`);
@@ -47,39 +49,25 @@ const fail = (message, status = 400, details) =>
 async function findTarget(source, code, id) {
   const table = tableFor(source);
   let query = supabaseAdmin.from(table).select('*');
-  if (source === 'non_inventory' && id != null && id !== '') {
-    query = query.eq('id', id);
-  } else {
-    query = query.eq('product_id', code);
-  }
+  query = query.eq('product_id', code);
   const { data, error } = await query;
   if (error) throw error;
   return { table, rows: data || [] };
 }
 
-/** Autres fiches portant le même code (insensible à la casse), dans les 2 tables. */
+/** Autres fiches portant le même code (insensible à la casse). */
 async function findTwins(source, target) {
   const code = (target.product_id || '').trim();
   const pattern = escapeLike(code);
-  const [prod, nonInv] = await Promise.all([
-    supabaseAdmin.from('products')
+  const prod = await supabaseAdmin.from('products')
       .select('product_id, description, stock_qty, cost_price, selling_price')
-      .ilike('product_id', pattern),
-    supabaseAdmin.from('non_inventory_items')
-      .select('id, product_id, description, stock_qty, cost_price, selling_price')
-      .ilike('product_id', pattern),
-  ]);
+      .ilike('product_id', pattern);
   if (prod.error) throw prod.error;
-  if (nonInv.error) throw nonInv.error;
 
   const twins = [];
   for (const p of prod.data || []) {
     if (source === 'products' && p.product_id === target.product_id) continue;
     twins.push({ ...p, _source: 'products' });
-  }
-  for (const n of nonInv.data || []) {
-    if (source === 'non_inventory' && n.id === target.id) continue;
-    twins.push({ ...n, _source: 'non_inventory' });
   }
   return twins;
 }
@@ -116,7 +104,7 @@ async function safeCount(fn) {
 export async function GET(request) {
   try {
     const { searchParams } = new URL(request.url);
-    const source = searchParams.get('source') === 'non_inventory' ? 'non_inventory' : 'products';
+    const source = 'products';
     const code = searchParams.get('code') || '';
     const id = searchParams.get('id');
 
@@ -176,7 +164,7 @@ export async function GET(request) {
 export async function POST(request) {
   try {
     const body = await request.json();
-    const source = body.source === 'non_inventory' ? 'non_inventory' : 'products';
+    const source = 'products';
     const code = body.code || '';
     const id = body.id;
 
@@ -193,9 +181,7 @@ export async function POST(request) {
     const twins = await findTwins(source, target);
 
     let del = supabaseAdmin.from(table).delete();
-    del = source === 'non_inventory' && target.id != null
-      ? del.eq('id', target.id)
-      : del.eq('product_id', target.product_id);
+    del = del.eq('product_id', target.product_id);
     const { data: deleted, error: delErr } = await del.select('product_id');
     if (delErr) throw delErr;
     if (!deleted || deleted.length === 0) {

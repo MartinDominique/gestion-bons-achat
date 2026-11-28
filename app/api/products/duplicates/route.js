@@ -7,9 +7,10 @@
  *              fois dans products et non_inventory_items, ou 2 fois dans non_inventory_items.
  *              - GET → { groups: [{ key, items: [fiche complète + _source] }], total_items }
  *              Lecture paginée (codes seulement), puis fiches complètes des seuls doublons.
- * @version 1.0.0
- * @date 2026-11-19
+ * @version 1.0.1
+ * @date 2026-11-28
  * @changelog
+ *   1.0.1 - Une seule table (`products`): doublons = codes semblables dans products
  *   1.0.0 - Version initiale
  */
 
@@ -48,10 +49,7 @@ async function fetchFullRows(table, column, values) {
 
 export async function GET() {
   try {
-    const [products, nonInv] = await Promise.all([
-      fetchAllCodes('products', 'product_id', 'product_id'),
-      fetchAllCodes('non_inventory_items', 'id, product_id', 'id'),
-    ]);
+    const products = await fetchAllCodes('products', 'product_id', 'product_id');
 
     // Regrouper par code normalisé
     const byKey = new Map();
@@ -61,22 +59,16 @@ export async function GET() {
       byKey.get(key).push(ref);
     };
     for (const p of products) add(normalizeSearchKey(p.product_id), { source: 'products', code: p.product_id });
-    for (const n of nonInv) add(normalizeSearchKey(n.product_id), { source: 'non_inventory', id: n.id });
 
     const dupKeys = [...byKey.entries()].filter(([, refs]) => refs.length > 1);
     const productCodes = [];
-    const nonInvIds = [];
     for (const [, refs] of dupKeys) {
       for (const ref of refs) {
-        if (ref.source === 'products') productCodes.push(ref.code);
-        else nonInvIds.push(ref.id);
+        productCodes.push(ref.code);
       }
     }
 
-    const [fullProducts, fullNonInv] = await Promise.all([
-      productCodes.length ? fetchFullRows('products', 'product_id', productCodes) : [],
-      nonInvIds.length ? fetchFullRows('non_inventory_items', 'id', nonInvIds) : [],
-    ]);
+    const fullProducts = productCodes.length ? await fetchFullRows('products', 'product_id', productCodes) : [];
 
     const groupsMap = new Map();
     const push = (row, source) => {
@@ -85,7 +77,6 @@ export async function GET() {
       groupsMap.get(key).push({ ...row, _source: source });
     };
     fullProducts.forEach((row) => push(row, 'products'));
-    fullNonInv.forEach((row) => push(row, 'non_inventory'));
 
     const groups = [...groupsMap.entries()]
       .filter(([, items]) => items.length > 1)

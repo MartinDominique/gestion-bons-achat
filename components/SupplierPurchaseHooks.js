@@ -3,9 +3,10 @@
  * @description Hook principal de la gestion des achats fournisseurs (AF): états, chargement,
  *              recherche produits, lignes d'AF (ajout/quantité/prix/devise), sauvegarde,
  *              marquage « À commander », réception, fournisseurs et adresses.
- * @version 1.3.0
- * @date 2026-11-25
+ * @version 1.4.0
+ * @date 2026-11-28
  * @changelog
+ *   1.4.0 - Un seul type de produit: création rapide, mise à jour de prix et dernier fournisseur écrits dans `products` seulement
  *   1.3.0 - Les destinataires courriel cochés dans l'AF (recipient_emails) sont enregistrés
  *           avec l'AF (2 chemins de sauvegarde) et donc rappelés à la réouverture
  *   1.2.0 - Fix coûtant USD enregistré comme CAD dans l'inventaire: taper le prix dans la case
@@ -184,7 +185,7 @@ export const useSupplierPurchase = () => {
   cost_price: '',
   selling_price: '',
   unit: 'Un',
-  product_group: 'Non-Inventaire',
+  product_group: 'Divers',
   supplier: '',
   // Devise d'achat — cost_price reste toujours en CAD
   purchase_currency: CURRENCY_CAD,
@@ -385,12 +386,9 @@ const [priceUpdateForm, setPriceUpdateForm] = useState({
         const codes = items.map((it) => it.product_id).filter(Boolean);
         if (codes.length > 0) {
           const cols = 'product_id, purchase_currency, cost_price_usd';
-          const [prod, nonInv] = await Promise.all([
-            supabase.from('products').select(cols).in('product_id', codes),
-            supabase.from('non_inventory_items').select(cols).in('product_id', codes),
-          ]);
+          const prod = await supabase.from('products').select(cols).in('product_id', codes);
           const byCode = {};
-          [...(nonInv.data || []), ...(prod.data || [])].forEach((r) => { byCode[r.product_id] = r; });
+          (prod.data || []).forEach((r) => { byCode[r.product_id] = r; });
           items.forEach((it) => {
             const r = byCode[it.product_id];
             if (r?.purchase_currency === CURRENCY_USD && parseFloat(r.cost_price_usd) > 0) {
@@ -887,7 +885,7 @@ const [priceUpdateForm, setPriceUpdateForm] = useState({
       }
     
       try {
-        const tableName = priceUpdateItem.is_non_inventory ? 'non_inventory_items' : 'products';
+        const tableName = 'products';
         const newCost = parseFloat(priceUpdateForm.newCostPrice);
         const newSelling = parseFloat(priceUpdateForm.newSellingPrice);
 
@@ -1033,22 +1031,24 @@ const [priceUpdateForm, setPriceUpdateForm] = useState({
       try {
         // ✅ Vérifier si le produit existe déjà dans la BD
         const { data: existingProduct } = await supabase
-          .from('non_inventory_items')
+          .from('products')
           .select('product_id')
           .eq('product_id', nonInventoryForm.product_id.trim().toUpperCase())
-          .single();
+          .maybeSingle();
     
         // Si le produit n'existe pas, le créer dans la BD
         if (!existingProduct) {
+          // Nouveau produit créé depuis un AF: fiche « commande spéciale » dans `products`
           const { error: insertError } = await supabase
-            .from('non_inventory_items')
+            .from('products')
             .insert({
+              stock_qty: 0,
               product_id: nonInventoryForm.product_id.trim().toUpperCase(),
               description: nonInventoryForm.description.trim().toUpperCase(),
               cost_price: parseFloat(nonInventoryForm.cost_price),
               selling_price: parseFloat(nonInventoryForm.selling_price),
               unit: nonInventoryForm.unit || 'Un',
-              product_group: nonInventoryForm.product_group || 'Non-Inventaire',
+              product_group: nonInventoryForm.product_group || 'Divers',
               supplier: nonInventoryForm.supplier || null,
               is_non_inventory: true,
               ...(await safeCurrencyUpdates(supabase, {
@@ -1064,7 +1064,7 @@ const [priceUpdateForm, setPriceUpdateForm] = useState({
             alert('❌ Erreur lors de la création du produit: ' + insertError.message);
             return;
           }
-          console.log('✅ Produit non-inventaire créé dans la BD:', nonInventoryForm.product_id);
+          console.log('✅ Nouveau produit créé dans la BD:', nonInventoryForm.product_id);
         } else {
           console.log('ℹ️ Produit existe déjà dans la BD:', nonInventoryForm.product_id);
         }
@@ -1096,7 +1096,7 @@ const [priceUpdateForm, setPriceUpdateForm] = useState({
           cost_price: '',
           selling_price: '',
           unit: 'Un',
-          product_group: 'Non-Inventaire',
+          product_group: 'Divers',
           supplier: currentSupplier,
           purchase_currency: CURRENCY_CAD,
           cost_price_usd: ''
@@ -1167,14 +1167,10 @@ const [priceUpdateForm, setPriceUpdateForm] = useState({
       // Mettre à jour "Dernier fournisseur" sur tous les produits de cet AF
       if (purchaseData.supplier_name && selectedItems.length > 0) {
         const supplierUpper = purchaseData.supplier_name.toUpperCase();
-        const productIds = selectedItems.filter(i => !i.is_non_inventory).map(i => i.product_id);
-        const nonInvIds = selectedItems.filter(i => i.is_non_inventory).map(i => i.product_id);
+        const productIds = selectedItems.map(i => i.product_id).filter(Boolean);
 
         if (productIds.length > 0) {
           supabase.from('products').update({ supplier: supplierUpper }).in('product_id', productIds).then(() => {});
-        }
-        if (nonInvIds.length > 0) {
-          supabase.from('non_inventory_items').update({ supplier: supplierUpper }).in('product_id', nonInvIds).then(() => {});
         }
       }
 

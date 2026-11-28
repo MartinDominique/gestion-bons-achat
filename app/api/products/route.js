@@ -3,9 +3,10 @@
  * @description API GET produits (inventaire + non-inventaire) pour la recherche de matériaux (BT/BL)
  *              - Mode inventory_only: produits de la table products (paginé)
  *              - Mode non_inventory_only: produits de la table non_inventory_items
- * @version 1.2.0
- * @date 2026-08-27
+ * @version 1.3.0
+ * @date 2026-11-28
  * @changelog
+ *   1.3.0 - Un seul type de produit: retourne tous les produits de `products` (+ is_non_inventory); le mode non_inventory_only ne retourne plus rien
  *   1.2.0 - Recherche tolérante: « p1540 » trouve « P1-540 » (tirets/accents ignorés)
  *   1.1.0 - Fix: lire le vrai stock_qty (et prix) des items non-inventaire au lieu de forcer 0.
  *           Un item non-inventaire réceptionné affichait "Stock: 0" dans la recherche BT/BL
@@ -26,47 +27,16 @@ export async function GET(request) {
     const nonInventoryOnly = searchParams.get('non_inventory_only') === 'true';
 
     // ========================================
-    // MODE 1: SEULEMENT NON-INVENTAIRE
+    // MODE 1 (ancien): NON-INVENTAIRE — vide depuis la fusion
     // ========================================
     if (nonInventoryOnly) {
-      // Recherche tolérante: « p1540 » trouve « P1-540 » (tirets/accents ignorés)
-      const buildNonInventoryQuery = (orFilter) => {
-        let q = supabase
-          .from('non_inventory_items')
-          .select(`product_id, description, unit, stock_qty, cost_price, selling_price`);
-        if (orFilter) q = q.or(orFilter);
-        return q.order('description', { ascending: true });
-      };
-
-      const { data, error } = search
-        ? await searchWithFallback(buildNonInventoryQuery, search, ['description', 'product_id'])
-        : await buildNonInventoryQuery(null);
-
-      if (error) {
-        console.error('Erreur non_inventory_items:', error);
-        return NextResponse.json({ error: error.message }, { status: 500 });
-      }
-
-      const formatted = data?.map(item => ({
-        id: item.product_id,
-        product_id: item.product_id,
-        name: item.description,
-        description: item.description,
-        category: 'Non-Inventaire',
-        product_group: 'Non-Inventaire',
-        unit: item.unit || 'unité',
-        price: item.selling_price || 0,
-        cost_price: item.cost_price || 0,
-        selling_price: item.selling_price || 0,
-        stock_qty: item.stock_qty || 0,
-        is_inventory: false
-      })) || [];
-
-      return NextResponse.json(formatted);
+      // Depuis la fusion (2026-11-28), tous les produits sont dans `products`:
+      // ce mode ne retourne plus rien (gardé pour un ancien écran encore ouvert).
+      return NextResponse.json([]);
     }
 
     // ========================================
-    // MODE 2: SEULEMENT INVENTAIRE (avec pagination)
+    // MODE 2: TOUS LES PRODUITS (avec pagination)
     // ========================================
     // Recherche tolérante: « p1540 » trouve « P1-540 » (tirets/accents ignorés)
     const buildProductsQuery = (orFilter) => {
@@ -79,7 +49,8 @@ export async function GET(request) {
           selling_price,
           cost_price,
           stock_qty,
-          product_group
+          product_group,
+          is_non_inventory
         `);
 
       if (orFilter) q = q.or(orFilter);
@@ -117,7 +88,8 @@ export async function GET(request) {
       cost_price: product.cost_price || 0,
       selling_price: product.selling_price || 0,
       stock_qty: product.stock_qty || 0,
-      is_inventory: true
+      is_non_inventory: !!product.is_non_inventory,
+      is_inventory: !product.is_non_inventory
     })) || [];
 
     return NextResponse.json(formatted);

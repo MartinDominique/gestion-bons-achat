@@ -5,9 +5,10 @@
  *              - Permet d'ajouter un délai de livraison par article
  *              - Sélection des destinataires email (contacts client)
  *              - Génère un PDF BCC et l'envoie par email via l'API
- * @version 1.8.0
- * @date 2026-11-17
+ * @version 1.8.1
+ * @date 2026-11-28
  * @changelog
+ *   1.8.1 - Fusion des items non-inventaire dans `products` (un seul type de produit): ne lit plus que la table `products`
  *   1.8.0 - Fix inventaire: « En Main » affichait le stock BRUT (stock_qty) même si ce stock était
  *           déjà réservé sur un BT/BL non signé d'un autre dossier (ex. 151 m de fil « en main »
  *           alors que 152 m étaient sur un BL brouillon). Désormais:
@@ -207,17 +208,6 @@ const BCCConfirmationModal = ({ isOpen, onClose, purchaseOrder, items: baItems, 
           stockByProduct[p.product_id] = parseFloat(p.stock_qty) || 0;
         });
 
-        // Aussi vérifier non_inventory_items
-        const { data: nonInvStock } = await supabase
-          .from('non_inventory_items')
-          .select('product_id, stock_qty')
-          .in('product_id', productCodes);
-
-        (nonInvStock || []).forEach(p => {
-          if (!(p.product_id in stockByProduct)) {
-            stockByProduct[p.product_id] = parseFloat(p.stock_qty) || 0;
-          }
-        });
       }
 
       // 3c. Réservé sur BT/BL non signés (draft / ready_for_signature) — calcul serveur
