@@ -1341,7 +1341,8 @@ CRON_SECRET                   # Auth pour cron jobs
       stock additionné; `non_inventory_items` conservée, RLS resserrée. Additif, relançable, retour en arrière décrit
     - `lib/constants/productStock.js` (nouveau) — « Tenu en stock » / « Commande spéciale » / « Nouveau produit »
     - 36 fichiers: plus aucune lecture/écriture de `non_inventory_items`. Inventaire: case « Tenu en stock ».
-      Boutons « Nouveau produit » (BT/BL, Soumissions, AF)
+      Boutons « Nouveau produit » (BT/BL, Soumissions, AF) + bouton « Nouveau produit » dans la page Inventaire
+      (`components/inventory/NewProductModal.js`, base du futur composant unique)
     - **Règle:** tout produit vit dans `products`. Ne jamais recréer de branchement « products sinon
       non_inventory_items ». La création rapide ne modifie jamais une fiche existante
     - **Reste:** exécuter la migration juste avant de fusionner la PR; plus tard, supprimer `non_inventory_items`

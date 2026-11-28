@@ -2969,6 +2969,9 @@ un seul relevé combiné, sous un seul nom.
   `products` en « commande spéciale ». Un code déjà existant n'est plus jamais écrasé par la création rapide
   (avant, dans un BT/BL, ça remettait prix et stock à 0)
 - `WorkOrderForm.js`: cache produits paginé (tous les produits, plus de plafond à 1000)
+- `components/inventory/NewProductModal.js` (nouveau) + `InventoryManager.js` v3.22.0 — bouton **« Nouveau produit »** dans la
+  page Gestion Inventaire (code, unité, description, fournisseur, coûtant CAD/USD, vendant + marges 27/30/35 %,
+  quantité de départ avec mouvement d'inventaire, « Tenu en stock »); refuse un code existant, avertit d'un code semblable
 - `/api/products/rename`: le code actuel n'est plus « trimé » → on peut corriger un code avec une espace en trop
 
 **Reste:**

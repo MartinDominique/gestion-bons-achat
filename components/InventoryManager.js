@@ -8,9 +8,10 @@
  *              - Badge visuel Inventaire vs Non-inventaire
  *              - En main (stock_qty), En commande (AF), Réservé (BT/BL)
  *              - Modal unifié : Édition + Historique mouvements + Historique prix
- * @version 3.21.0
+ * @version 3.22.0
  * @date 2026-11-28
  * @changelog
+ *   3.22.0 - Bouton « Nouveau produit » dans la barre d'outils (fenêtre components/inventory/NewProductModal.js): code, unité, description, fournisseur, coûtant CAD/USD, vendant, quantité de départ, « Tenu en stock »
  *   3.21.0 - Un seul type de produit: fin des deux listes; case « Tenu en stock » dans la fiche (décochée = « Commande spéciale »), pastilles et compteurs selon cet attribut; plus aucune lecture de non_inventory_items
  *   3.20.0 - Panneau virtuel (PR 1): case « Panneau virtuel » dans la fiche (activation immédiate, décocher
  *            ne supprime rien) → onglet « Panneau » (PanelSpecPanel: dimensions, montage, dégagements,
@@ -118,8 +119,9 @@ import AddToOrderButton from './order-list/AddToOrderButton';
 import AssociatedItemsButton from './associations/AssociatedItemsButton';
 import ProductAssociationsPanel from './associations/ProductAssociationsPanel';
 import ProductMergeModal from './inventory/ProductMergeModal';
+import NewProductModal from './inventory/NewProductModal';
 import PanelSpecPanel from './panel/PanelSpecPanel';
-import { STOCKED_FIELD_LABEL, STOCKED_LABEL, SPECIAL_ORDER_LABEL, stockKindLabel } from '../lib/constants/productStock';
+import { STOCKED_FIELD_LABEL, STOCKED_LABEL, SPECIAL_ORDER_LABEL, NEW_PRODUCT_LABEL, stockKindLabel } from '../lib/constants/productStock';
 import CostPriceField, { useExchangeRate, UsdBadge } from './currency/CostPriceField';
 import { CURRENCY_CAD, CURRENCY_USD, safeCurrencyUpdates, formatRate, formatRateDate } from '../lib/utils/currency';
 import {
@@ -182,6 +184,8 @@ export default function InventoryManager() {
   const exchange = useExchangeRate();
   const [saving, setSaving] = useState(false);
   const [marginPercent, setMarginPercent] = useState('');
+  // Fenêtre « Nouveau produit »
+  const [showNewProduct, setShowNewProduct] = useState(false);
   const [modalTab, setModalTab] = useState('edit'); // 'edit', 'history', 'prices', 'associations', 'panel'
 
   // Panneau virtuel: statut par code ('ok' | 'missing' | 'inactive'), filtre de liste, état de la fiche
@@ -1199,6 +1203,17 @@ export default function InventoryManager() {
             </select>
             <FolderOpen className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-4 h-4 pointer-events-none" />
           </div>
+
+          {/* Nouveau produit */}
+          <button
+            type="button"
+            onClick={() => setShowNewProduct(true)}
+            className="px-4 py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-sm font-medium flex items-center justify-center gap-2 min-w-[140px] min-h-[44px]"
+            title="Créer une nouvelle fiche produit"
+          >
+            <Plus className="w-4 h-4" />
+            {NEW_PRODUCT_LABEL}
+          </button>
 
           {/* Bouton charger tout */}
           <button
@@ -2621,6 +2636,20 @@ export default function InventoryManager() {
           </div>
         );
       })()}
+
+      {/* Fenêtre « Nouveau produit » */}
+      {showNewProduct && (
+        <NewProductModal
+          userLabel={currentUser?.email ? currentUser.email.split('@')[0] : 'utilisateur'}
+          onClose={() => setShowNewProduct(false)}
+          onCreated={(product) => {
+            setShowNewProduct(false);
+            showToast(`Produit ${product.product_id} créé`, 'success');
+            // Affiche la nouvelle fiche: la recherche serveur se lance sur son code
+            setSearchTerm(product.product_id);
+          }}
+        />
+      )}
 
       {/* Fenêtre de fusion de doublons */}
       {mergeItem && (
