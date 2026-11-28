@@ -733,6 +733,10 @@ Copie créée par le serveur quand une disposition passe à `approved`, ou à la
 ### products (un seul type de produit depuis 2026-11-28)
 ```sql
 product_id, description, unit, cost_price, selling_price, stock_qty,
+category_id,                -- FK product_categories (2 niveaux); « À classer » = slug a-classer
+manufacturer_id,            -- FK manufacturers (marque ≠ fournisseur)
+category_status,            -- 'auto' | 'a_valider' | 'manuel'
+category_suggestion_id, category_alt_id,   -- suggestions (description / ancien groupe) des produits à valider
 is_non_inventory,           -- « Tenu en stock » oui/non: false = tenu en stock, true = commande spéciale
 legacy_non_inventory_id,    -- id de l'ancienne fiche non_inventory_items (NULL = produit d'origine)
 cost_price_1st, cost_price_2nd, cost_price_3rd,
@@ -1346,6 +1350,24 @@ CRON_SECRET                   # Auth pour cron jobs
     - **Règle:** tout produit vit dans `products`. Ne jamais recréer de branchement « products sinon
       non_inventory_items ». La création rapide ne modifie jamais une fiche existante
     - **Reste:** exécuter la migration juste avant de fusionner la PR; plus tard, supprimer `non_inventory_items`
+
+48. ~~**Catalogue produits: catégories à 2 niveaux + marques**~~ - ✅ COMPLÉTÉ (2026-11-28)
+    - Tables `product_categories` (21 + 98) et `manufacturers` (46, avec `aliases`); `products.category_id`,
+      `manufacturer_id`, `category_status` ('auto' | 'a_valider' | 'manuel'), `category_suggestion_id`,
+      `category_alt_id`. Migrations `20261128b` et `20261128c`, **appliquées**. `product_group` = ancien groupe, intact
+    - Classement initial: 5 602 classés, 1 573 à classer, 1 394 avec marque
+    - `lib/catalog/` (`taxonomy.js`, `rules.js`, `classify.js` + tests): même logique en JS (suggestions) et en SQL
+      (`scripts/catalog-sql.mjs`)
+    - API: `/api/product-categories` (+ `[id]` renommer), `/api/manufacturers`, `/api/products/classify`,
+      filtres dans `/api/products/search`
+    - Inventaire: filtres Catégorie / Marque / Tenu en stock, « À classer (n) » avec classement en lot; fiche et
+      « Nouveau produit » avec catégorie + marque. Paramètres: onglet « Catégories de produits » (renommer seulement)
+    - **Règles:** la marque n'est pas le fournisseur. Les catégories se renomment mais ne s'ajoutent ni ne se
+      suppriment depuis l'interface (décision Martin). Un produit classé à la main (`manuel`) n'est jamais reclassé
+      par les règles. Dans PostgreSQL, ne jamais mettre des dizaines d'expressions régulières dans un CASE par ligne
+      (cache de 32 expressions): une expression à la fois sur toute la table (voir `scripts/catalog-sql.mjs`)
+    - **Reste:** classer les « à classer »; composant unique « Nouveau produit » (BT/BL, Soumissions, AF); gestion
+      des marques; ménage Acomba
 
 ### À faire (priorité utilisateur)
 6. **Statut soumissions** - Import partiel + changement auto "Acceptée" + ref croisée BA
