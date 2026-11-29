@@ -4,9 +4,10 @@
  *              - Liste, création, modification, suppression des AF
  *              - Réception directe et réception AF
  *              - Gestion des adresses de livraison fournisseur
- * @version 1.4.2
- * @date 2026-10-09
+ * @version 1.4.3
+ * @date 2026-11-29
  * @changelog
+ *   1.4.3 - Retrait de handleTestEmail (code mort). Fix: fermer « Importer depuis une Soumission » par le X ne vidait pas la sélection (deux fonctions non transmises)
  *   1.4.2 - Mode sombre (suite): bouton Réinitialiser, pastilles client / BA lié, boutons Modifier/Supprimer/Recevoir (desktop + mobile), ligne compteur des cartes mobile, pastille « Par défaut » des adresses
  *   1.4.1 - Mode sombre: fenêtre « Importer depuis une Soumission » entièrement adaptée (cartes de
  *           soumission, bandeau « Soumission sélectionnée », boutons Tout sélectionner/désélectionner,
@@ -99,6 +100,8 @@ export default function SupplierPurchaseManager() {
     setShowImportSubmissionModal,
     availableSubmissions,
     selectedSubmissionForImport,
+    setSelectedSubmissionForImport,
+    setItemsToImport,
     itemsToImport,
     loadingSubmissions,
     emailStatus,
@@ -170,7 +173,6 @@ export default function SupplierPurchaseManager() {
     shouldShowBilingual,
     isCanadianSupplier,
     handleFixExistingPurchases,
-    handleTestEmail,
     loadSupplierPurchases,
     
     // Données filtrées

@@ -6,9 +6,11 @@
  *              - Recherche produits (tolérante aux tirets/accents), calcul taxes QC, gestion fichiers
  *              - Modal « Modifier l'article »: calculateur de marge, ajustement du stock
  *                et répercussion des prix dans la fiche inventaire
- * @version 2.8.0
- * @date 2026-11-28
+ * @version 2.9.0
+ * @date 2026-11-29
  * @changelog
+ *   2.9.0 - Une quantité à décimale sur un produit vendu à l'unité demande une confirmation (lib/utils/quantity.js)
+ *   2.9.0 - Fenêtre « Nouveau produit » commune (components/inventory/NewProductModal.js): catégorie et marque demandées, coûtant CAD/USD, vendant, « Tenu en stock »; l'ancienne fenêtre locale est retirée
  *   2.8.0 - Un seul type de produit: recherche et création rapide dans `products` (« Nouveau produit »); un code déjà existant est ajouté tel quel sans modifier sa fiche; pastille « Cmd spéciale »
  *   2.7.0 - Conditions générales unifiées (lib/constants/paymentTerms): « Paiement: <condition
  *           de la fiche client, sinon défaut des Paramètres> » + nouvelle ligne « Intérêts de
@@ -58,6 +60,8 @@ import {
   formatDate as pdfFormatDate, formatCurrency as pdfFormatCurrency, PAGE
 } from '../lib/services/pdf-common';
 import AddToOrderButton from './order-list/AddToOrderButton';
+import NewProductModal from './inventory/NewProductModal';
+import { confirmQuantity } from '../lib/utils/quantity';
 import AssociatedItemsButton from './associations/AssociatedItemsButton';
 import { searchWithFallback } from '../lib/utils/productSearch';
 import { buildPriceShiftUpdates } from '../lib/utils/priceShift';
@@ -364,17 +368,6 @@ export default function SoumissionsManager() {
     supplier: ''
   });
 
-  const [quickProductForm, setQuickProductForm] = useState({
-    product_id: '',
-    description: '',
-    selling_price: '',
-    cost_price: '',
-    unit: 'UN',
-    product_group: 'Divers',
-    // Devise d'achat — cost_price reste toujours en CAD
-    purchase_currency: CURRENCY_CAD,
-    cost_price_usd: ''
-  });
 
   // Calcul automatique du montant vente ET coût
   const [calculatedCostTotal, setCalculatedCostTotal] = useState(0);
@@ -422,18 +415,6 @@ export default function SoumissionsManager() {
       terms: clientData?.payment_terms || settings?.default_payment_terms,
       interestRate: settings?.late_interest_annual_rate,
     });
-  };
-
-  // Fonctions pour les boutons de profit
-  const applyProfitMargin = (percentage) => {
-    const costPrice = parseFloat(quickProductForm.cost_price) || 0;
-    if (costPrice > 0) {
-      const sellingPrice = costPrice * (1 + percentage / 100);
-      setQuickProductForm(prev => ({
-        ...prev,
-        selling_price: sellingPrice.toFixed(2)
-      }));
-    }
   };
 
       // Fonction pour générer le numéro automatique
@@ -738,6 +719,7 @@ export default function SoumissionsManager() {
     if (e.key === 'Enter') {
       e.preventDefault();
       if (selectedProductForQuantity && tempQuantity && parseFloat(tempQuantity) > 0) {
+        if (!confirmQuantity(parseFloat(tempQuantity), selectedProductForQuantity.unit)) return;
         addItemToSubmission(selectedProductForQuantity, parseFloat(tempQuantity));
         setShowQuantityInput(false);
         setSelectedProductForQuantity(null);
@@ -1043,6 +1025,8 @@ export default function SoumissionsManager() {
       setEditItemError('Quantité invalide');
       return;
     }
+    // Demandé seulement si la quantité CHANGE (une ligne déjà confirmée n'est pas redemandée)
+    if (qty !== parseFloat(editingItem.quantity) && !confirmQuantity(qty, editingItem.unit)) return;
 
     const newSelling = parseFloat(editItemForm.selling_price) || 0;
     const newCost = parseFloat(editItemForm.cost_price) || 0;
@@ -1147,109 +1131,6 @@ export default function SoumissionsManager() {
     closeCommentModal();
   };
   
-  const addNonInventoryProduct = async () => {
-  if (quickProductForm.product_id && quickProductForm.description && 
-      quickProductForm.selling_price && quickProductForm.cost_price) {
-    
-    try {
-      const nonInventoryData = {
-        product_id: quickProductForm.product_id.trim().toUpperCase(),
-        description: quickProductForm.description.trim().toUpperCase(),
-        selling_price: parseFloat(quickProductForm.selling_price),
-        cost_price: parseFloat(quickProductForm.cost_price),
-        unit: quickProductForm.unit,
-        product_group: quickProductForm.product_group || 'Divers',
-        stock_qty: 0,
-        is_non_inventory: true,
-        ...(await safeCurrencyUpdates(supabase, {
-          currency: quickProductForm.purchase_currency,
-          usdAmount: quickProductForm.cost_price_usd,
-          marketRate: exchange.rate,
-          feePercent: exchange.feePercent,
-        }))
-      };
-
-      const { data: existingItem, error: checkError } = await supabase
-        .from('products')
-        .select('*')
-        .eq('product_id', nonInventoryData.product_id)
-        .maybeSingle();
-
-      if (checkError) throw checkError;
-
-      let result;
-      let alreadyExisted = false;
-      if (existingItem) {
-        // Le code existe déjà: la fiche n'est PAS modifiée ici (ses prix et son stock
-        // restent ceux de l'inventaire). Les prix se changent via « Modifier l'article ».
-        result = [existingItem];
-        alreadyExisted = true;
-      } else {
-        const { data, error } = await supabase
-          .from('products')
-          .insert([nonInventoryData])
-          .select();
-        result = data;
-        if (error) throw error;
-        console.log('✅ Nouveau produit créé:', data[0]);
-      }
-
-      if (result && result.length > 0) {
-        addItemToSubmission(result[0], 1);
-        const notification = document.createElement('div');
-        notification.innerHTML = alreadyExisted
-          ? '⚠️ Ce code existe déjà: produit de l\'inventaire ajouté tel quel'
-          : '✅ Nouveau produit sauvegardé !';
-        notification.style.cssText = `
-          position: fixed; top: 20px; right: 20px;
-          background: #10b981; color: white;
-          padding: 16px 24px; border-radius: 8px;
-          font-weight: 600; box-shadow: 0 4px 6px rgba(0,0,0,0.1);
-          z-index: 9999;
-        `;
-        document.body.appendChild(notification);
-        setTimeout(() => {
-          if (document.body.contains(notification)) {
-            document.body.removeChild(notification);
-          }
-        }, 3000);
-      }
-      
-    } catch (error) {
-      console.error('❌ Erreur sauvegarde:', error);
-      alert(`❌ Erreur sauvegarde: ${error.message}`);
-      
-      const tempProduct = {
-        product_id: quickProductForm.product_id,
-        description: quickProductForm.description,
-        selling_price: parseFloat(quickProductForm.selling_price),
-        cost_price: parseFloat(quickProductForm.cost_price),
-        unit: quickProductForm.unit,
-        product_group: quickProductForm.product_group || 'Divers',
-        stock_qty: 0,
-        is_non_inventory: true
-      };
-      
-      addItemToSubmission(tempProduct, 1);
-      alert('⚠️ Produit ajouté temporairement');
-    }
-    
-    setShowQuickAddProduct(false);
-    setQuickProductForm({
-      product_id: '',
-      description: '',
-      selling_price: '',
-      cost_price: '',
-      unit: 'Un',
-      product_group: 'Divers',
-      purchase_currency: CURRENCY_CAD,
-      cost_price_usd: ''
-    });
-  } else {
-    alert('❌ Veuillez remplir tous les champs obligatoires');
-  }
-};
-
   // Gestion des items de produits avec quantité décimale
   const addItemToSubmission = (product, quantity = 1) => {
     const floatQuantity = parseFloat(quantity);
@@ -2685,6 +2566,7 @@ const cleanupFilesForSubmission = async (files) => {
                               type="button"
                               onClick={() => {
                                 if (tempQuantity && parseFloat(tempQuantity) > 0) {
+                                  if (!confirmQuantity(parseFloat(tempQuantity), selectedProductForQuantity.unit)) return;
                                   addItemToSubmission(selectedProductForQuantity, parseFloat(tempQuantity));
                                   setShowQuantityInput(false);
                                   setSelectedProductForQuantity(null);
@@ -2704,168 +2586,16 @@ const cleanupFilesForSubmission = async (files) => {
                   </div>
                 )}
 
-                {/* Modal ajout rapide produit MOBILE-FRIENDLY */}
+                {/* Fenêtre « Nouveau produit » (la même que dans l'Inventaire, BT/BL et AF) */}
                 {showQuickAddProduct && (
-                  <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-                    <div className="bg-white dark:bg-gray-900 rounded-lg w-full max-w-2xl max-h-[90vh] overflow-y-auto">
-                      <div className="p-4 sm:p-6">
-                        <h3 className="text-lg font-semibold mb-4 text-orange-600 dark:text-orange-400">
-                          ➕ Nouveau produit
-                        </h3>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                          <div>
-                            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Code Produit *</label>
-                            <input
-                              type="text"
-                              value={quickProductForm.product_id}
-                              onChange={(e) => setQuickProductForm({...quickProductForm, product_id: e.target.value})}
-                              onBlur={(e) => setQuickProductForm(prev => ({...prev, product_id: prev.product_id.toUpperCase()}))}
-                              style={{ textTransform: 'uppercase' }}
-                              className="block w-full rounded-lg border-gray-300 dark:border-gray-600 shadow-sm focus:border-orange-500 focus:ring-orange-500 text-base p-3 dark:bg-gray-800 dark:text-gray-100"
-                              placeholder="Ex: TEMP-001"
-                              required
-                              autoCorrect="off"
-                              autoCapitalize="off"
-                              spellCheck={false}
-                            />
-                          </div>
-                          <div>
-                            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Unité</label>
-                            <select
-                              value={quickProductForm.unit}
-                              onChange={(e) => setQuickProductForm({...quickProductForm, unit: e.target.value})}
-                              className="block w-full rounded-lg border-gray-300 dark:border-gray-600 shadow-sm focus:border-orange-500 focus:ring-orange-500 text-base p-3 dark:bg-gray-800 dark:text-gray-100"
-                            >
-                              <option value="Un">Un</option>
-                              <option value="M">m</option>
-                              <option value="PI">Pi</option>
-                              <option value="L">litre</option>
-                              <option value="H">heure</option>
-                            </select>
-                          </div>
-                          <div className="sm:col-span-2">
-                            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Description *</label>
-                            <input
-                              type="text"
-                              value={quickProductForm.description}
-                              onChange={(e) => setQuickProductForm({...quickProductForm, description: e.target.value})}
-                              onBlur={(e) => setQuickProductForm(prev => ({...prev, description: prev.description.toUpperCase()}))}
-                              style={{ textTransform: 'uppercase' }}
-                              className="block w-full rounded-lg border-gray-300 dark:border-gray-600 shadow-sm focus:border-orange-500 focus:ring-orange-500 text-base p-3 dark:bg-gray-800 dark:text-gray-100"
-                              placeholder="Description du produit..."
-                              required
-                              autoCorrect="on"
-                              autoCapitalize="sentences"
-                              spellCheck={true}
-                            />
-                          </div>
-                          
-                          {/* PRIX COÛT — saisissable en CAD ou en USD */}
-                          <CostPriceField
-                            label="Prix coûtant *"
-                            currency={quickProductForm.purchase_currency}
-                            usdAmount={quickProductForm.cost_price_usd}
-                            cadValue={quickProductForm.cost_price}
-                            exchange={exchange}
-                            onChange={({ currency, usdAmount, cad }) =>
-                              setQuickProductForm(prev => ({
-                                ...prev,
-                                purchase_currency: currency,
-                                cost_price_usd: usdAmount,
-                                cost_price: (cad ?? 0).toString(),
-                              }))
-                            }
-                          />
-
-                          {/* PRIX VENTE AVEC BOUTONS DE PROFIT */}
-                          <div>
-                            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Prix Vente CAD *</label>
-                            <input
-                              type="number"
-                              step="0.01"
-                              min="0"
-                              value={quickProductForm.selling_price}
-                              onChange={(e) => setQuickProductForm({...quickProductForm, selling_price: e.target.value})}
-                              className="block w-full rounded-lg border-gray-300 dark:border-gray-600 shadow-sm focus:border-orange-500 focus:ring-orange-500 text-base p-3 dark:bg-gray-800 dark:text-gray-100"
-                              placeholder="0.00"
-                              required
-                              autoCorrect="off"
-                              autoCapitalize="off"
-                              spellCheck={false}
-                            />
-                            
-                            {/* BOUTONS DE PROFIT */}
-                            {quickProductForm.cost_price && parseFloat(quickProductForm.cost_price) > 0 && (
-                              <div className="mt-2">
-                                <p className="text-xs text-gray-600 dark:text-gray-400 mb-2">Profit automatique:</p>
-                                <div className="flex gap-1">
-                                  <button
-                                    type="button"
-                                    onClick={() => applyProfitMargin(15)}
-                                    className="flex-1 px-2 py-1 bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300 rounded text-xs hover:bg-green-200 dark:hover:bg-green-900/60 font-medium"
-                                  >
-                                    +15%
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => applyProfitMargin(20)}
-                                    className="flex-1 px-2 py-1 bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 rounded text-xs hover:bg-blue-200 dark:hover:bg-blue-900/60 font-medium"
-                                  >
-                                    +20%
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => applyProfitMargin(27)}
-                                    className="flex-1 px-2 py-1 bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 rounded text-xs hover:bg-purple-200 dark:hover:bg-purple-900/60 font-medium"
-                                  >
-                                    +27%
-                                  </button>
-                                </div>
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                        
-                        {quickProductForm.selling_price && quickProductForm.cost_price && (
-                          <div className="mt-4 p-3 bg-blue-50 dark:bg-blue-900/20 rounded-lg">
-                            <p className="text-sm text-blue-800 dark:text-blue-300">
-                              💰 Marge: {formatCurrency(parseFloat(quickProductForm.selling_price || 0) - parseFloat(quickProductForm.cost_price || 0))} 
-                              ({((parseFloat(quickProductForm.selling_price || 0) - parseFloat(quickProductForm.cost_price || 0)) / parseFloat(quickProductForm.selling_price || 1) * 100).toFixed(1)}%)
-                            </p>
-                          </div>
-                        )}
-                        
-                        <div className="flex flex-col sm:flex-row gap-3 mt-6">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setShowQuickAddProduct(false);
-                              setQuickProductForm({
-                                product_id: '',
-                                description: '',
-                                selling_price: '',
-                                cost_price: '',
-                                unit: 'Un',
-                                product_group: 'Divers',
-                                purchase_currency: CURRENCY_CAD,
-                                cost_price_usd: ''
-                              });
-                            }}
-                            className="w-full sm:w-auto px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800"
-                          >
-                            Annuler
-                          </button>
-                          <button
-                          type="button"
-                          onClick={addNonInventoryProduct}
-                            className="w-full sm:flex-1 px-4 py-2 border border-transparent rounded-lg text-white bg-orange-600 hover:bg-orange-700"
-                            >
-                        ✅ Sauvegarder et Ajouter
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
+                  <NewProductModal
+                    initial={{ stocked: false }}
+                    showStartQty={false}
+                    createLabel="Créer et ajouter"
+                    onClose={() => setShowQuickAddProduct(false)}
+                    onCreated={(product) => { addItemToSubmission(product, 1); setShowQuickAddProduct(false); }}
+                    onUseExisting={(product) => { addItemToSubmission(product, 1); setShowQuickAddProduct(false); }}
+                  />
                 )}
 
                 {/* Modal édition de ligne */}

@@ -2981,6 +2981,58 @@ un seul relevé combiné, sous un seul nom.
 - [ ] Plus tard, après validation: supprimer `non_inventory_items` (et la retirer du backup)
 - [ ] Étapes suivantes: composant unique « Nouveau produit », catégories à 2 niveaux + marque, ménage Acomba
 
+### 2026-11-29 - ~~Quantités entières ou décimales selon l'unité~~ ✅ COMPLETE (2026-11-29)
+Problème: rien n'empêchait 2,5 « UN » dans un BT, et à l'inverse un AF tronquait toute quantité à l'entier (12,5 m impossible).
+
+**Implementation completee (2026-11-29):**
+- `lib/utils/quantity.js` (nouveau, + tests) — règle unique: Un, Bte, Rl, Pqt ou unité vide = entier; M, Pi, Po, Kg, Lb,
+  L, H, Ln et toute autre unité = décimales permises. Changer la règle d'une unité = modifier `WHOLE_UNITS`
+- BT/BL (`MaterialSelector.js` v1.14.0) et Soumissions (`SoumissionsManager.js` v2.9.0): une décimale sur un produit
+  vendu à l'unité demande une **confirmation** (pas un refus: 46 produits en « UN » se vendent réellement en fraction,
+  ex. rail DIN, km de déplacement). Aucune question pour une unité mesurée
+- AF (`SupplierPurchaseHooks.js` v1.4.1, `SupplierPurchaseForms.js` v1.13.0): décimales permises selon l'unité de la
+  ligne; « Un » reste entier comme avant
+- **Reste (Martin):** corriger l'unité des produits en « UN » vendus en fraction (liste donnée le 2026-11-29); 57 produits
+  sans unité. Non couvert: réceptions, ajustements d'inventaire, tableau B/O du BL, éditeur de facture
+
+### 2026-11-29 - ~~Ménage Acomba / Dominique~~ ✅ COMPLETE (2026-11-29)
+Acomba est abandonné pour de bon. Seul le code mort est retiré; aucune donnée importée n'est touchée.
+
+**Implementation completee (2026-11-29):**
+- Retiré: bouton « Import » de l'Inventaire + `app/api/import-inventory/route.js` (import CSV au format Acomba: il
+  écrasait prix, stock et groupe des fiches existantes, sans aperçu ni confirmation)
+- Retiré: `app/api/send-inventory-report/route.js` (« rapport hebdo pour Dominique ») et `app/api/send-report/route.js`:
+  aucune page, tâche planifiée ni workflow ne les appelait
+- Retiré: `sendEmailToDominique`, `testEmailFunction`, `DOMINIQUE_EMAIL` (`SupplierPurchaseServices.js` v2.5.2),
+  `handleTestEmail` (`SupplierPurchaseHooks.js` v1.4.1, `SupplierPurchaseManager.js` v1.4.3)
+- `app/api/send-daily-report/route.js` v1.2.0 — colonne « Client » au lieu de « BA Acomba »
+- `app/(protected)/parametres/page.js` v2.10.1 — texte du numéro de facture sans mention d'Acomba
+- **Gardé volontairement:** la pastille ambre « Acomba » (`invoice_id = -1`) et le bouton « Marquer facturé (Acomba) »
+  (des BT/BL passés la portent), la colonne `supplier_purchases.ba_acomba` (affichée dans le panneau d'un ancien AF),
+  `products.product_group` (ancien groupe)
+
+### 2026-11-29 - ~~Composant unique « Nouveau produit » (BT/BL, Soumissions, AF)~~ ✅ COMPLETE (2026-11-29)
+Avant: trois fenêtres différentes, sans catégorie ni marque → chaque produit créé depuis un document tombait dans « À classer ».
+
+**Implementation completee (2026-11-29):**
+- `components/inventory/NewProductModal.js` v2.0.0 — props `initial`, `onUseExisting`, `createLabel`, `showStartQty`;
+  un code déjà existant est signalé dès qu'on quitte le champ Code et peut être ajouté tel quel au document
+- `components/work-orders/MaterialSelector.js` v1.14.0 (BT + BL), `components/SoumissionsManager.js` v2.9.0,
+  `components/SupplierPurchaseForms.js` v1.13.0 — utilisent la fenêtre commune; anciennes fenêtres retirées
+- Dans un document, « Tenu en stock » est décoché au départ (comme avant: commande spéciale) et la quantité de départ
+  n'est pas demandée. AF: le fournisseur de l'achat est pré-rempli
+- Reste: `addNonInventoryProduct` et l'état `nonInventoryForm` de `SupplierPurchaseHooks.js` ne servent plus (code mort)
+
+### 2026-11-29 - ~~Catégorie « Composantes électroniques »~~ ✅ COMPLETE (2026-11-29)
+Demande de Martin: les pièces d'électronique (Newark, Allied, Digi-Key) n'avaient pas de catégorie.
+
+**Implementation completee (2026-11-29):**
+- `supabase/migrations/20261129_add_electronics_category.sql` — catégorie de niveau 1 + 3 sous-catégories (passives,
+  semi-conducteurs, circuits imprimés et divers); 55 produits « à classer » classés (32 passives, 23 semi-conducteurs).
+  Appliquée. Aucun produit déjà classé n'a bougé
+- `lib/catalog/taxonomy.js` v1.1.0, `lib/catalog/rules.js` v1.1.0 (règles en dernier: un relais « avec diode », une
+  résistance de freinage, un condensateur de moteur gardent leur catégorie), `classify.test.js` (2 tests)
+
 ### 2026-11-28 - ~~Catalogue produits: catégories à 2 niveaux + marques~~ ✅ COMPLETE (2026-11-28)
 Étape 2 du chantier « Catalogue produits ». Catégories, table de marques et préfixes validés par Martin (2026-11-28).
 

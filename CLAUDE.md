@@ -1352,7 +1352,7 @@ CRON_SECRET                   # Auth pour cron jobs
     - **Reste:** exécuter la migration juste avant de fusionner la PR; plus tard, supprimer `non_inventory_items`
 
 48. ~~**Catalogue produits: catégories à 2 niveaux + marques**~~ - ✅ COMPLÉTÉ (2026-11-28)
-    - Tables `product_categories` (21 + 98) et `manufacturers` (46, avec `aliases`); `products.category_id`,
+    - Tables `product_categories` (21 + 98 au départ) et `manufacturers` (46, avec `aliases`); `products.category_id`,
       `manufacturer_id`, `category_status` ('auto' | 'a_valider' | 'manuel'), `category_suggestion_id`,
       `category_alt_id`. Migrations `20261128b` et `20261128c`, **appliquées**. `product_group` = ancien groupe, intact
     - Classement initial: 5 602 classés, 1 573 à classer, 1 394 avec marque
@@ -1366,8 +1366,16 @@ CRON_SECRET                   # Auth pour cron jobs
       suppriment depuis l'interface (décision Martin). Un produit classé à la main (`manuel`) n'est jamais reclassé
       par les règles. Dans PostgreSQL, ne jamais mettre des dizaines d'expressions régulières dans un CASE par ligne
       (cache de 32 expressions): une expression à la fois sur toute la table (voir `scripts/catalog-sql.mjs`)
-    - **Reste:** classer les « à classer »; composant unique « Nouveau produit » (BT/BL, Soumissions, AF); gestion
-      des marques; ménage Acomba
+    - **Ajout (2026-11-29):** catégorie « Composantes électroniques » (passives, semi-conducteurs, circuits imprimés
+      et divers) pour les pièces Newark / Allied / Digi-Key: 22 + 101 catégories. Migration
+      `20261129_add_electronics_category.sql`, **appliquée** (55 produits « à classer » classés). `taxonomy.js` et
+      `rules.js` v1.1.0. **Règle:** une nouvelle catégorie s'ajoute par migration + `lib/catalog/taxonomy.js`
+      (jamais depuis l'interface), et ses règles vont à la FIN de `KEYWORD_RULES` pour ne rien reclasser
+    - **Composant unique « Nouveau produit » (2026-11-29):** `components/inventory/NewProductModal.js` v2.0.0 est
+      la SEULE fenêtre de création de produit (Inventaire, BT/BL, Soumissions, AF): catégorie et marque demandées
+      partout. Dans un document, un code qui existe déjà est offert « tel quel » (fiche jamais modifiée).
+      **Règle:** ne jamais recréer une fenêtre de création de produit locale à un module
+    - **Reste:** classer les « à classer »; gestion des marques
 
 49. ~~**Inventaire: suppression de plusieurs produits à la fois**~~ - ✅ COMPLÉTÉ (2026-11-28)
     - « À classer » → cocher → « Supprimer la sélection… » → vérification serveur → confirmation
@@ -1379,6 +1387,19 @@ CRON_SECRET                   # Auth pour cron jobs
     - **Amélioration (2026-11-29):** barre de classement en lot `sticky` sous la navigation (`InventoryManager.js`
       v3.24.1). **Règle:** le conteneur de `ClientSplitViewWrapper.js` (v2.1.1) est en `overflow-x-clip` quand le
       panneau est fermé; ne pas le remettre en `overflow-hidden`, sinon plus aucun `sticky` ne colle dans les pages
+
+50. ~~**Ménage Acomba / Dominique**~~ - ✅ COMPLÉTÉ (2026-11-29)
+    - Retirés: import CSV de l'Inventaire (`/api/import-inventory`), `/api/send-inventory-report`, `/api/send-report`,
+      courriel de test « Dominique » des AF. Rapport quotidien: colonne « Client » au lieu de « BA Acomba »
+    - **Gardés:** sentinelle `invoice_id = -1` + pastille et bouton « Acomba » (BT/BL passés), colonne `ba_acomba`,
+      `product_group`. Aucune donnée touchée. Détail: RECOMMANDATIONS.md
+
+51. ~~**Quantités entières ou décimales selon l'unité**~~ - ✅ COMPLÉTÉ (2026-11-29)
+    - `lib/utils/quantity.js` (source unique, testée): Un / Bte / Rl / Pqt / vide = entier; toute autre unité = décimales
+    - BT/BL et Soumissions: confirmation (jamais un refus) pour une décimale sur une unité comptée. AF: décimales
+      permises selon l'unité de la ligne (avant: toujours tronquée)
+    - **Règle:** ne jamais écrire `parseInt(quantité)` ni un `step` en dur sur un champ quantité: passer par
+      `parseQuantity()` / `quantityStep()` / `confirmQuantity()`
 
 ### À faire (priorité utilisateur)
 6. **Statut soumissions** - Import partiel + changement auto "Acceptée" + ref croisée BA

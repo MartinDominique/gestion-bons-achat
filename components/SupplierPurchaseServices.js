@@ -2,9 +2,10 @@
  * @file components/SupplierPurchaseServices.js
  * @description Services pour la gestion des achats fournisseurs (AF)
  *              PDF standardisé via pdf-common.js, envoi email, CRUD Supabase
- * @version 2.5.1
- * @date 2026-11-28
+ * @version 2.5.2
+ * @date 2026-11-29
  * @changelog
+ *   2.5.2 - Retrait du courriel de test « Dominique » (sendEmailToDominique, testEmailFunction): code mort
  *   2.5.1 - Fusion des items non-inventaire dans `products` (un seul type de produit): ne lit plus que la table `products`
  *   2.5.0 - PDF AF: plusieurs destinataires cochés → tous imprimés (supplier.pdf_contacts).
  *           create/updateSupplierPurchase: enregistrent recipient_emails; si la colonne
@@ -50,7 +51,6 @@ async function getLogoBase64() {
 // ===== CONSTANTES =====
 
 // Configuration email
-export const DOMINIQUE_EMAIL = 'info.servicestmt@gmail.com';
 
 // Liste des transporteurs
 export const CARRIERS = [
@@ -995,89 +995,3 @@ function openPdfModal(pdfUrl, onClose) {
 
 // ===== SERVICES EMAIL =====
 
-// Envoi email à Dominique (utilise le PDF jsPDF standardisé)
-export const sendEmailToDominique = async (purchase, pdfDoc) => {
-  try {
-    // Si pdfDoc n'est pas fourni ou est un Blob (ancien usage), générer le PDF
-    let doc = pdfDoc;
-    if (!doc || doc instanceof Blob) {
-      console.log('📄 Génération du PDF standardisé AF...');
-      doc = await generatePurchasePDF(purchase);
-    }
-
-    const pdfBase64 = doc.output('dataurlstring').split(',')[1];
-    const pdfSizeKB = Math.round((pdfBase64.length * 3) / 4 / 1024);
-
-    console.log(`📧 Envoi email AF - Taille PDF: ${pdfSizeKB} KB`);
-
-    if (pdfSizeKB > 5000) {
-      throw new Error(`PDF trop volumineux: ${Math.round(pdfSizeKB / 1024 * 10) / 10} MB`);
-    }
-
-    const response = await fetch('/api/send-purchase-email', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ purchase, pdfBase64 }),
-    });
-
-    const contentType = response.headers.get('content-type');
-    if (!contentType?.includes('application/json')) {
-      throw new Error('Réponse HTML au lieu de JSON');
-    }
-
-    const result = await response.json();
-    if (!response.ok) {
-      throw new Error(result.error || `Erreur ${response.status}`);
-    }
-
-    return result;
-  } catch (error) {
-    console.error('Erreur envoi email AF:', error);
-    throw error;
-  }
-};
-
-// Fonction pour tester l'envoi d'email (développement)
-export const testEmailFunction = async () => {
-  const testPurchase = {
-    id: 'test-123',
-    purchase_number: 'TEST-001',
-    supplier_name: 'Fournisseur Test',
-    total_amount: 1250.00,
-    subtotal: 1000.00,
-    tps: 50.00,
-    tvq: 99.75,
-    shipping_cost: 100.25,
-    status: 'ordered',
-    created_at: new Date().toISOString(),
-    delivery_date: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
-    linked_po_number: 'PO-2025-001',
-    supplier_quote_reference: 'QTE-2025-456',
-    ba_acomba: 'BA-TEST-001', // NOUVEAU CHAMP
-    notes: 'Ceci est un test d\'envoi d\'email automatique.',
-    items: [
-      {
-        product_id: 'TEST-001',
-        description: 'Article de test',
-        quantity: 5,
-        unit: 'unité',
-        cost_price: 100.00
-      },
-      {
-        product_id: 'TEST-002', 
-        description: 'Deuxième article test',
-        quantity: 10,
-        unit: 'mètre',
-        cost_price: 50.00
-      }
-    ]
-  };
-
-  try {
-    const pdf = await generatePurchasePDF(testPurchase);
-    await sendEmailToDominique(testPurchase, pdf);
-  } catch (error) {
-    console.error('Erreur test email:', error);
-    throw error;
-  }
-};

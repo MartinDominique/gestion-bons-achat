@@ -4,14 +4,15 @@
  *              - PurchaseForm: formulaire principal AF
  *              - ProductSearch: recherche produits inventaire
  *              - QuantityModal: modal saisie quantité
- *              - NonInventoryModal: modal produit non-inventaire
  *              - SelectedItemsTable: tableau articles sélectionnés
  *              - PriceUpdateModal: modal mise à jour prix
  *              - SupplierFormModal: formulaire fournisseur (dialog)
  *              - QuickSupplierModal: formulaire rapide fournisseur
- * @version 1.12.0
- * @date 2026-11-28
+ * @version 1.13.0
+ * @date 2026-11-29
  * @changelog
+ *   1.13.0 - Quantité: décimales permises selon l'unité de la ligne (M, Pi, Kg...), entier pour « Un »
+ *   1.13.0 - Fenêtre « Nouveau produit » commune (components/inventory/NewProductModal.js): catégorie et marque demandées, coûtant CAD/USD, vendant, « Tenu en stock »; l'ancienne fenêtre locale est retirée
  *   1.12.0 - Bouton et fenêtre « Nouveau produit » (remplace « Produit non-inventaire »)
  *   1.11.0 - Destinataire(s) courriel mémorisés avec l'AF (supplier_purchases.recipient_emails):
  *            en rouvrant l'AF, les cases cochées sont celles de l'envoi (avant: retour au
@@ -64,6 +65,8 @@ import { useSplitView } from './SplitView/SplitViewContext';
 import CostPriceField, { useExchangeRate, UsdBadge, CurrencyToggle } from './currency/CostPriceField';
 import { CURRENCY_CAD, CURRENCY_USD, formatRate } from '../lib/utils/currency';
 import AssociatedItemsButton from './associations/AssociatedItemsButton';
+import NewProductModal from './inventory/NewProductModal';
+import { allowsDecimals, parseQuantity, quantityStep } from '../lib/utils/quantity';
 
 import { 
   CARRIERS,
@@ -257,6 +260,33 @@ export const PurchaseForm = ({
       ? selectedRecipientEmails.filter((e) => e !== email)
       : [...selectedRecipientEmails, email];
     setPurchaseForm((prev) => ({ ...prev, recipient_emails: next }));
+  };
+
+  // « Nouveau produit »: la fiche créée (ou déjà existante) devient une ligne de l'AF
+  const addNewProductToPurchase = (product) => {
+    setShowNonInventoryModal(false);
+    if (!product?.product_id) return;
+    if (selectedItems.some((item) => item.product_id === product.product_id)) {
+      alert(`Le produit ${product.product_id} est déjà dans la liste de cet achat.`);
+      return;
+    }
+    const cost = parseFloat(product.cost_price) || 0;
+    const isUsd = product.purchase_currency === CURRENCY_USD;
+    setSelectedItems([...selectedItems, {
+      product_id: product.product_id,
+      description: product.description,
+      cost_price: cost,
+      selling_price: parseFloat(product.selling_price) || 0,
+      unit: product.unit,
+      product_group: product.product_group,
+      quantity: 1,
+      notes: '',
+      is_non_inventory: !!product.is_non_inventory,
+      // Devise saisie dans la fenêtre: la ligne d'AF (et la réception) la conserve
+      purchase_currency: isUsd ? CURRENCY_USD : CURRENCY_CAD,
+      cost_price_usd: isUsd ? (product.cost_price_usd ?? '') : '',
+      original_cost_price: cost,
+    }]);
   };
 
   // Fournisseur tel qu'imprimé sur le PDF: le ou les contacts affichés (nom + courriel)
@@ -805,30 +835,17 @@ Merci!`;
                 setFocusedProductIndex={setFocusedProductIndex}
               />
 
-              {/* Modal produit non-inventaire */}
-              <NonInventoryModal 
-                showNonInventoryModal={showNonInventoryModal}
-                setShowNonInventoryModal={setShowNonInventoryModal}
-                nonInventoryForm={nonInventoryForm}
-                setNonInventoryForm={setNonInventoryForm}
-                showUsdCalculatorCost={showUsdCalculatorCost}
-                setShowUsdCalculatorCost={setShowUsdCalculatorCost}
-                showUsdCalculatorSelling={showUsdCalculatorSelling}
-                setShowUsdCalculatorSelling={setShowUsdCalculatorSelling}
-                usdAmountCost={usdAmountCost}
-                setUsdAmountCost={setUsdAmountCost}
-                usdAmountSelling={usdAmountSelling}
-                setUsdAmountSelling={setUsdAmountSelling}
-                usdToCadRate={usdToCadRate}
-                loadingExchangeRate={loadingExchangeRate}
-                exchangeRateError={exchangeRateError}
-                fetchExchangeRate={fetchExchangeRate}
-                applyProfitMargin={applyProfitMargin}
-                useConvertedAmountCost={useConvertedAmountCost}
-                useConvertedAmountSelling={useConvertedAmountSelling}
-                addNonInventoryProduct={addNonInventoryProduct}
-                formatCurrency={formatCurrency}
-              />    
+              {/* Fenêtre « Nouveau produit » (la même que dans l'Inventaire, BT/BL et Soumissions) */}
+              {showNonInventoryModal && (
+                <NewProductModal
+                  initial={{ stocked: false, supplier: purchaseForm.supplier_name || '' }}
+                  showStartQty={false}
+                  createLabel="Créer et ajouter"
+                  onClose={() => setShowNonInventoryModal(false)}
+                  onCreated={addNewProductToPurchase}
+                  onUseExisting={addNewProductToPurchase}
+                />
+              )}
 
               {/* Items sélectionnés */}
               <SelectedItemsTable 
@@ -961,14 +978,7 @@ export const ProductSearch = ({
         
         <button
           type="button"
-          onClick={() => {
-            fetchExchangeRate();
-            // Auto-remplir le fournisseur depuis l'AF en cours
-            if (supplierName && setNonInventoryForm) {
-              setNonInventoryForm(prev => ({ ...prev, supplier: supplierName }));
-            }
-            setShowNonInventoryModal(true);
-          }}
+          onClick={() => setShowNonInventoryModal(true)}
           className="w-full sm:w-auto px-4 py-3 bg-orange-600 text-white rounded-lg hover:bg-orange-700 text-sm font-medium flex items-center justify-center"
         >
           <Plus className="w-4 h-4 mr-2" />
@@ -1055,8 +1065,9 @@ export const QuantityModal = ({
          <input
             id="quantity-input"
             type="number"
-            step="1"
-            min="1"
+            step={quantityStep(selectedProductForQuantity.unit)}
+            min={allowsDecimals(selectedProductForQuantity.unit) ? '0' : '1'}
+            inputMode={allowsDecimals(selectedProductForQuantity.unit) ? 'decimal' : 'numeric'}
             value={tempQuantity}
             onChange={(e) => setTempQuantity(e.target.value)}
             onKeyDown={handleQuantityKeyDown}
@@ -1079,8 +1090,8 @@ export const QuantityModal = ({
           <button
             type="button"
             onClick={() => {
-              if (tempQuantity && parseInt(tempQuantity) > 0) {
-                addItemToPurchase(selectedProductForQuantity, parseInt(tempQuantity));
+              if (tempQuantity && parseQuantity(tempQuantity, selectedProductForQuantity.unit) > 0) {
+                addItemToPurchase(selectedProductForQuantity, parseQuantity(tempQuantity, selectedProductForQuantity.unit));
                 setShowQuantityInput(false);
                 setSelectedProductForQuantity(null);
                 setTempQuantity('1');
@@ -1092,228 +1103,6 @@ export const QuantityModal = ({
           >
             Ajouter
           </button>
-        </div>
-      </div>
-    </div>
-  );
-};
-
-// ===== MODAL PRODUIT NON-INVENTAIRE =====
-export const NonInventoryModal = ({
-  showNonInventoryModal,
-  setShowNonInventoryModal,
-  nonInventoryForm,
-  setNonInventoryForm,
-  showUsdCalculatorCost,
-  setShowUsdCalculatorCost,
-  showUsdCalculatorSelling,
-  setShowUsdCalculatorSelling,
-  usdAmountCost,
-  setUsdAmountCost,
-  usdAmountSelling,
-  setUsdAmountSelling,
-  usdToCadRate,
-  loadingExchangeRate,
-  exchangeRateError,
-  fetchExchangeRate,
-  applyProfitMargin,
-  useConvertedAmountCost,
-  useConvertedAmountSelling,
-  addNonInventoryProduct,
-  formatCurrency
-}) => {
-  const exchange = useExchangeRate();
-
-  if (!showNonInventoryModal) return null;
-
-  return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-      <div className="bg-white dark:bg-gray-900 rounded-lg w-full max-w-3xl max-h-[90vh] overflow-y-auto">
-        <div className="p-4 sm:p-6">
-          <h3 className="text-lg font-semibold mb-4 text-orange-600 flex items-center">
-            <Plus className="w-5 h-5 mr-2" />
-            Nouveau produit
-          </h3>
-          
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            {/* Code Produit */}
-            <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Code Produit *</label>
-              <input
-                type="text"
-                value={nonInventoryForm.product_id}
-                onChange={(e) => setNonInventoryForm({...nonInventoryForm, product_id: e.target.value})}
-                onBlur={(e) => setNonInventoryForm(prev => ({...prev, product_id: prev.product_id.toUpperCase()}))}
-                style={{ textTransform: 'uppercase' }}
-                className="block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100 shadow-sm focus:border-orange-500 focus:ring-orange-500 text-base p-3"
-                placeholder="Ex: TEMP-001"
-                required
-                autoCorrect="off"
-                autoCapitalize="off"
-                spellCheck={false}
-              />
-            </div>
-
-            {/* Unité */}
-            <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Unité</label>
-              <select
-                value={nonInventoryForm.unit}
-                onChange={(e) => setNonInventoryForm({...nonInventoryForm, unit: e.target.value})}
-                className="block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100 shadow-sm focus:border-orange-500 focus:ring-orange-500 text-base p-3"
-              >
-                <option value="Un">Un</option>
-                <option value="M">m</option>
-                <option value="PI">Pi</option>
-                <option value="L">litre</option>
-                <option value="H">heure</option>
-              </select>
-            </div>
-
-            {/* Description */}
-            <div className="sm:col-span-2">
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Description *</label>
-              <input
-                type="text"
-                value={nonInventoryForm.description}
-                onChange={(e) => setNonInventoryForm({...nonInventoryForm, description: e.target.value})}
-                onBlur={(e) => setNonInventoryForm(prev => ({...prev, description: prev.description.toUpperCase()}))}
-                style={{ textTransform: 'uppercase' }}
-                className="block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100 shadow-sm focus:border-orange-500 focus:ring-orange-500 text-base p-3"
-                placeholder="Description du produit..."
-                required
-                autoCorrect="on"
-                autoCapitalize="sentences"
-                spellCheck={true}
-              />
-            </div>
-
-            {/* Dernier fournisseur */}
-            <div className="sm:col-span-2">
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Dernier fournisseur</label>
-              <input
-                type="text"
-                value={nonInventoryForm.supplier || ''}
-                onChange={(e) => setNonInventoryForm({...nonInventoryForm, supplier: e.target.value})}
-                onBlur={(e) => setNonInventoryForm(prev => ({...prev, supplier: (prev.supplier || '').toUpperCase()}))}
-                style={{ textTransform: 'uppercase' }}
-                className="block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100 shadow-sm focus:border-orange-500 focus:ring-orange-500 text-base p-3"
-                placeholder="Rempli automatiquement depuis l'AF en cours"
-                autoCorrect="on"
-                autoCapitalize="sentences"
-                spellCheck={true}
-              />
-              {nonInventoryForm.supplier && (
-                <p className="text-xs text-gray-500 mt-1">Auto-rempli depuis l'AF en cours</p>
-              )}
-            </div>
-
-            {/* PRIX COÛTANT — saisissable en CAD ou en USD */}
-            <CostPriceField
-              label="Prix coûtant *"
-              currency={nonInventoryForm.purchase_currency}
-              usdAmount={nonInventoryForm.cost_price_usd}
-              cadValue={nonInventoryForm.cost_price}
-              exchange={exchange}
-              onChange={({ currency, usdAmount, cad }) =>
-                setNonInventoryForm({
-                  ...nonInventoryForm,
-                  purchase_currency: currency,
-                  cost_price_usd: usdAmount,
-                  cost_price: (cad ?? 0).toString(),
-                })
-              }
-            />
-
-            {/* PRIX VENDANT SANS USD */}
-            <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Prix Vente CAD *</label>
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                value={nonInventoryForm.selling_price}
-                onChange={(e) => setNonInventoryForm({...nonInventoryForm, selling_price: e.target.value})}
-                onFocus={(e) => e.target.select()}
-                className="block w-full rounded-lg border-gray-300 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100 shadow-sm focus:border-orange-500 focus:ring-orange-500 text-base p-3"
-                placeholder="0.00"
-                required
-              />
-
-              {/* BOUTONS DE PROFIT */}
-              {nonInventoryForm.cost_price && parseFloat(nonInventoryForm.cost_price) > 0 && (
-                <div className="mt-2">
-                  <p className="text-xs text-gray-600 dark:text-gray-400 mb-2">Profit automatique:</p>
-                  <div className="flex gap-1">
-                    <button
-                      type="button"
-                      onClick={() => applyProfitMargin(15)}
-                      className="flex-1 px-2 py-1 bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300 rounded text-xs hover:bg-green-200 dark:hover:bg-green-900/60 font-medium"
-                    >
-                      +15%
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => applyProfitMargin(20)}
-                      className="flex-1 px-2 py-1 bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 rounded text-xs hover:bg-blue-200 dark:hover:bg-blue-900/60 font-medium"
-                    >
-                      +20%
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => applyProfitMargin(27)}
-                      className="flex-1 px-2 py-1 bg-purple-100 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 rounded text-xs hover:bg-purple-200 dark:hover:bg-purple-900/60 font-medium"
-                    >
-                      +27%
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Marge */}
-            {nonInventoryForm.selling_price && nonInventoryForm.cost_price && (
-              <div className="sm:col-span-2 p-3 bg-blue-50 dark:bg-blue-900/30 rounded-lg">
-                <p className="text-sm text-blue-800 dark:text-blue-200">
-                  💰 Marge: {formatCurrency(parseFloat(nonInventoryForm.selling_price || 0) - parseFloat(nonInventoryForm.cost_price || 0))} 
-                  ({((parseFloat(nonInventoryForm.selling_price || 0) - parseFloat(nonInventoryForm.cost_price || 0)) / parseFloat(nonInventoryForm.selling_price || 1) * 100).toFixed(1)}%)
-                </p>
-              </div>
-            )}
-          </div>
-
-          {/* Boutons */}
-          <div className="flex flex-col sm:flex-row gap-3 mt-6">
-            <button
-              type="button"
-              onClick={() => {
-                setShowNonInventoryModal(false);
-                setNonInventoryForm({
-                  product_id: '',
-                  description: '',
-                  cost_price: '',
-                  selling_price: '',
-                  unit: 'Un',
-                  product_group: 'Divers',
-                  supplier: ''
-                });
-                setShowUsdCalculatorCost(false);
-                setShowUsdCalculatorSelling(false);
-                setUsdAmountCost('');
-                setUsdAmountSelling('');
-              }}
-              className="w-full sm:w-auto px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800"
-            >
-              Annuler
-            </button>
-            <button
-              type="button"
-              onClick={addNonInventoryProduct}
-              className="w-full sm:flex-1 px-4 py-2 border border-transparent rounded-lg text-white bg-orange-600 hover:bg-orange-700"
-            >
-              ✅ Sauvegarder et Ajouter
-            </button>
-          </div>
         </div>
       </div>
     </div>
@@ -1375,8 +1164,9 @@ export const SelectedItemsTable = ({
                 <td className="p-2 text-center">
                   <input
                     type="number"
-                    step="1"
-                    min="1"
+                    step={quantityStep(item.unit)}
+                    min={allowsDecimals(item.unit) ? '0' : '1'}
+                    inputMode={allowsDecimals(item.unit) ? 'decimal' : 'numeric'}
                     value={item.quantity}
                     onChange={(e) => updateItemQuantity(item.product_id, e.target.value)}
                     onFocus={(e) => e.target.select()}
