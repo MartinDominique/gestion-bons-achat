@@ -8,9 +8,10 @@
  *              - Badge visuel Inventaire vs Non-inventaire
  *              - En main (stock_qty), En commande (AF), Réservé (BT/BL)
  *              - Modal unifié : Édition + Historique mouvements + Historique prix
- * @version 3.24.0
+ * @version 3.24.1
  * @date 2026-11-28
  * @changelog
+ *   3.24.1 - « À classer »: la barre de classement en lot (catégorie, marque, Appliquer, suggestions, supprimer) reste collée sous la navigation pendant le défilement de la liste
  *   3.24.0 - « À classer »: bouton « Supprimer la sélection… » (vérification serveur, fenêtre de confirmation: supprimés / gardés avec la raison; seuls les produits jamais utilisés sont supprimés, copie gardée dans deleted_products)
  *   3.23.0 - Catalogue: filtres Catégorie / Marque / Tenu en stock, bouton « À classer (n) » avec sélection multiple et classement en lot (catégorie, marque, « Accepter les suggestions »), pastilles catégorie + marque sur les lignes, catégorie et marque dans la fiche. Fix: la quantité en stock n'est plus arrondie à l'entier à la sauvegarde (1,83 restait 1)
  *   3.22.0 - Bouton « Nouveau produit » dans la barre d'outils (fenêtre components/inventory/NewProductModal.js): code, unité, description, fournisseur, coûtant CAD/USD, vendant, quantité de départ, « Tenu en stock »
@@ -1534,58 +1535,6 @@ export default function InventoryManager() {
           </button>
         </div>
 
-        {/* Classement en lot (mode « À classer ») */}
-        {catFilter.todo && loadMode !== 'idle' && (
-          <div className="rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/20 p-3 space-y-3">
-            <div className="flex flex-wrap items-center gap-2 text-sm text-amber-900 dark:text-amber-200">
-              <span className="font-medium">{selectedCodes.size} sélectionné(s)</span>
-              <button type="button" className="underline min-h-[44px] px-2"
-                onClick={() => setSelectedCodes(new Set(visibleItems.map(i => i.product_id)))}>
-                Tout sélectionner ({visibleItems.length})
-              </button>
-              {selectedCodes.size > 0 && (
-                <button type="button" className="underline min-h-[44px] px-2" onClick={() => setSelectedCodes(new Set())}>
-                  Aucun
-                </button>
-              )}
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              <CategorySelect value={bulkCategory} onChange={setBulkCategory} placeholder="Catégorie à appliquer…" includeUnclassified={false} />
-              <BrandSelect value={bulkBrand} onChange={(id) => setBulkBrand(id)} placeholder="Marque: ne pas changer" />
-              <button
-                type="button"
-                onClick={applyBulk}
-                disabled={classifying || selectedCodes.size === 0}
-                className="min-h-[44px] px-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium disabled:opacity-50 flex items-center justify-center gap-2"
-              >
-                {classifying ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
-                Appliquer à la sélection
-              </button>
-              <button
-                type="button"
-                onClick={() => applyClassification([...selectedCodes], { accept: 'suggestion' })}
-                disabled={classifying || selectedCodes.size === 0}
-                className="min-h-[44px] px-4 rounded-lg border border-amber-400 dark:border-amber-600 text-amber-900 dark:text-amber-200 text-sm font-medium disabled:opacity-50 hover:bg-amber-100 dark:hover:bg-amber-900/40"
-                title="Chaque produit sélectionné prend sa propre suggestion (selon la description)"
-              >
-                Accepter les suggestions
-              </button>
-            </div>
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={openBulkDelete}
-                disabled={classifying || selectedCodes.size === 0}
-                className="min-h-[44px] px-4 rounded-lg border border-red-300 dark:border-red-700 text-red-700 dark:text-red-300 text-sm font-medium disabled:opacity-50 hover:bg-red-50 dark:hover:bg-red-900/30 flex items-center gap-2"
-                title="Supprimer les produits sélectionnés qui n'ont jamais servi (vérification puis confirmation)"
-              >
-                <Trash2 className="w-4 h-4" />
-                Supprimer la sélection…
-              </button>
-            </div>
-          </div>
-        )}
-
         {loadMode !== 'idle' && (
           <div className="flex flex-wrap items-center gap-2 pt-1">
             <span className="text-sm text-gray-600 dark:text-gray-400 font-medium">
@@ -1631,6 +1580,58 @@ export default function InventoryManager() {
           <p className="text-sm text-gray-400 mt-1">
             Cela peut prendre quelques secondes
           </p>
+        </div>
+      )}
+
+      {/* Classement en lot (mode « À classer »): reste collé sous la barre de navigation pendant le défilement */}
+      {catFilter.todo && loadMode !== 'idle' && (
+        <div className="sticky top-16 md:top-20 z-30 rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-[#2b2118] shadow-lg p-3 space-y-3">
+          <div className="flex flex-wrap items-center gap-2 text-sm text-amber-900 dark:text-amber-200">
+            <span className="font-medium">{selectedCodes.size} sélectionné(s)</span>
+            <button type="button" className="underline min-h-[44px] px-2"
+              onClick={() => setSelectedCodes(new Set(visibleItems.map(i => i.product_id)))}>
+              Tout sélectionner ({visibleItems.length})
+            </button>
+            {selectedCodes.size > 0 && (
+              <button type="button" className="underline min-h-[44px] px-2" onClick={() => setSelectedCodes(new Set())}>
+                Aucun
+              </button>
+            )}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <CategorySelect value={bulkCategory} onChange={setBulkCategory} placeholder="Catégorie à appliquer…" includeUnclassified={false} />
+            <BrandSelect value={bulkBrand} onChange={(id) => setBulkBrand(id)} placeholder="Marque: ne pas changer" />
+            <button
+              type="button"
+              onClick={applyBulk}
+              disabled={classifying || selectedCodes.size === 0}
+              className="min-h-[44px] px-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium disabled:opacity-50 flex items-center justify-center gap-2"
+            >
+              {classifying ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
+              Appliquer à la sélection
+            </button>
+            <button
+              type="button"
+              onClick={() => applyClassification([...selectedCodes], { accept: 'suggestion' })}
+              disabled={classifying || selectedCodes.size === 0}
+              className="min-h-[44px] px-4 rounded-lg border border-amber-400 dark:border-amber-600 text-amber-900 dark:text-amber-200 text-sm font-medium disabled:opacity-50 hover:bg-amber-100 dark:hover:bg-amber-900/40"
+              title="Chaque produit sélectionné prend sa propre suggestion (selon la description)"
+            >
+              Accepter les suggestions
+            </button>
+          </div>
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={openBulkDelete}
+              disabled={classifying || selectedCodes.size === 0}
+              className="min-h-[44px] px-4 rounded-lg border border-red-300 dark:border-red-700 text-red-700 dark:text-red-300 text-sm font-medium disabled:opacity-50 hover:bg-red-50 dark:hover:bg-red-900/30 flex items-center gap-2"
+              title="Supprimer les produits sélectionnés qui n'ont jamais servi (vérification puis confirmation)"
+            >
+              <Trash2 className="w-4 h-4" />
+              Supprimer la sélection…
+            </button>
+          </div>
         </div>
       )}
 

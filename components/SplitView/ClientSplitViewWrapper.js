@@ -5,9 +5,10 @@
  *              is a server component.
  *              - Desktop (≥1024px): 55/45 split side-by-side
  *              - Tablet/Mobile (<1024px): Overlay panel sliding from right
- * @version 2.1.0
- * @date 2026-10-02
+ * @version 2.1.1
+ * @date 2026-11-29
  * @changelog
+ *   2.1.1 - Panneau fermé: overflow-x-clip au lieu de overflow-hidden, pour que les barres `sticky` des pages (ex. classement en lot de l'Inventaire) collent sous la navigation
  *   2.1.0 - Desktop grand écran (≥ 1536 px): conteneur principal de tous les modules élargi de 1152 à 1800 px (2xl:max-w-[1800px]); tablette/cellulaire inchangés
  *   2.0.0 - Overlay mode pour tablette/mobile, fix panneau invisible
  *   1.0.0 - Version initiale
@@ -34,7 +35,9 @@ function SplitViewInner({ children }) {
 
   return (
     <>
-      <div className={`flex ${panelOpen && isDesktop ? 'h-[calc(100vh-64px)]' : ''} overflow-hidden`}>
+      {/* Panneau fermé: overflow-x-clip (coupe un débordement horizontal SANS créer de conteneur de
+          défilement, sinon un élément `sticky` de la page ne colle jamais). Panneau ouvert: hauteur fixe. */}
+      <div className={`flex ${panelOpen && isDesktop ? 'h-[calc(100vh-64px)] overflow-hidden' : 'overflow-x-clip'}`}>
         {/* Main content area - ne rétrécit que sur desktop */}
         <div
           className={`transition-all duration-300 ease-in-out ${

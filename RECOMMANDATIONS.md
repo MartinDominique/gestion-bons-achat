@@ -3027,6 +3027,17 @@ Besoin (Martin): en affaires depuis 1995, beaucoup de vieux produits à faire di
   fenêtre de confirmation (liste des supprimés, liste des gardés avec la raison)
 - `app/api/cron/backup/route.ts` v3.5.0 — table `deleted_products` ajoutée
 
+### 2026-11-29 - ~~Inventaire « À classer »: barre de classement toujours visible~~ ✅ COMPLETE (2026-11-29)
+Besoin (Martin): en classant des produits au milieu de la liste, il fallait remonter en haut pour choisir la catégorie.
+
+**Implementation completee (2026-11-29):**
+- `components/InventoryManager.js` v3.24.1 — la barre de classement en lot sort de la carte d'outils et devient
+  `sticky` sous la navigation (`top-16 md:top-20`, fond opaque, ombre)
+- `components/SplitView/ClientSplitViewWrapper.js` v2.1.1 — `overflow-x-clip` au lieu de `overflow-hidden` quand le
+  panneau latéral est fermé: `overflow-hidden` créait un conteneur de défilement qui empêchait tout élément `sticky`
+  de la page de coller. Vérifié dans Chromium (barre à 80 px du haut après 1500 px de défilement; avec l'ancien
+  réglage elle sortait de l'écran)
+
 ---
 
-*Document genere le 2026-02-05, mis a jour le 2026-11-28 par Claude AI*
+*Document genere le 2026-02-05, mis a jour le 2026-11-29 par Claude AI*
