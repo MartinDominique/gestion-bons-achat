@@ -2981,6 +2981,20 @@ un seul relevé combiné, sous un seul nom.
 - [ ] Plus tard, après validation: supprimer `non_inventory_items` (et la retirer du backup)
 - [ ] Étapes suivantes: composant unique « Nouveau produit », catégories à 2 niveaux + marque, ménage Acomba
 
+### 2026-11-29 - ~~Quantités entières ou décimales selon l'unité~~ ✅ COMPLETE (2026-11-29)
+Problème: rien n'empêchait 2,5 « UN » dans un BT, et à l'inverse un AF tronquait toute quantité à l'entier (12,5 m impossible).
+
+**Implementation completee (2026-11-29):**
+- `lib/utils/quantity.js` (nouveau, + tests) — règle unique: Un, Bte, Rl, Pqt ou unité vide = entier; M, Pi, Po, Kg, Lb,
+  L, H, Ln et toute autre unité = décimales permises. Changer la règle d'une unité = modifier `WHOLE_UNITS`
+- BT/BL (`MaterialSelector.js` v1.14.0) et Soumissions (`SoumissionsManager.js` v2.9.0): une décimale sur un produit
+  vendu à l'unité demande une **confirmation** (pas un refus: 46 produits en « UN » se vendent réellement en fraction,
+  ex. rail DIN, km de déplacement). Aucune question pour une unité mesurée
+- AF (`SupplierPurchaseHooks.js` v1.4.1, `SupplierPurchaseForms.js` v1.13.0): décimales permises selon l'unité de la
+  ligne; « Un » reste entier comme avant
+- **Reste (Martin):** corriger l'unité des produits en « UN » vendus en fraction (liste donnée le 2026-11-29); 57 produits
+  sans unité. Non couvert: réceptions, ajustements d'inventaire, tableau B/O du BL, éditeur de facture
+
 ### 2026-11-29 - ~~Ménage Acomba / Dominique~~ ✅ COMPLETE (2026-11-29)
 Acomba est abandonné pour de bon. Seul le code mort est retiré; aucune donnée importée n'est touchée.
 

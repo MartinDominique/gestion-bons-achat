@@ -11,6 +11,7 @@
  * @version 1.14.0
  * @date 2026-11-29
  * @changelog
+ *   1.14.0 - Une quantité à décimale sur un produit vendu à l'unité demande une confirmation (lib/utils/quantity.js); aucune question pour M, Pi, Kg, etc.
  *   1.14.0 - Fenêtre « Nouveau produit » commune (components/inventory/NewProductModal.js): catégorie et marque demandées, coûtant CAD/USD, vendant, « Tenu en stock »; l'ancienne fenêtre locale est retirée
  *   1.13.0 - Un seul type de produit: bouton « Nouveau produit » (créé dans `products`, commande spéciale); un code déjà existant n'est plus jamais écrasé (prix/stock à 0); « En main » et « Stock / prix » pour tous les produits
  *   1.12.0 - Le bouton orange devient « Stock / prix » (« Ajuster prix » pour un non-inventaire):
@@ -61,6 +62,7 @@ import { materialCodeKey, findDuplicateMaterials } from '../../lib/utils/duplica
 import { DuplicateLineBadge, DUPLICATE_ROW_CLASS } from './DuplicateMaterialsFlag';
 import QuickStockAdjustModal from '../inventory/QuickStockAdjustModal';
 import NewProductModal from '../inventory/NewProductModal';
+import { confirmQuantity } from '../../lib/utils/quantity';
 
 // Composant clavier numérique personnalisé
 function NumericKeypad({ value, onChange, onEnter, shouldReplace = false }) {
@@ -397,6 +399,7 @@ export default function MaterialSelector({
       alert('Veuillez entrer une quantité valide');
       return;
     }
+    if (!confirmQuantity(quantity, pendingProduct.unit)) return;
     
     // Appliquer le signe négatif si mode crédit
     if (isNegativeQuantity) {
@@ -464,6 +467,9 @@ const saveEditMaterial = () => {
     alert('Veuillez entrer une quantité valide');
     return;
   }
+  // Demandé seulement si la quantité CHANGE (une ligne déjà confirmée n'est pas redemandée)
+  if (quantity !== parseFloat(editedMaterial?.quantity)
+      && !confirmQuantity(quantity, editedMaterial?.unit || editedMaterial?.product?.unit)) return;
   
   const safeMaterials = materials || [];
   onMaterialsChange(safeMaterials.map(m => 

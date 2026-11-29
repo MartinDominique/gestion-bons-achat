@@ -9,6 +9,7 @@
  * @version 2.9.0
  * @date 2026-11-29
  * @changelog
+ *   2.9.0 - Une quantité à décimale sur un produit vendu à l'unité demande une confirmation (lib/utils/quantity.js)
  *   2.9.0 - Fenêtre « Nouveau produit » commune (components/inventory/NewProductModal.js): catégorie et marque demandées, coûtant CAD/USD, vendant, « Tenu en stock »; l'ancienne fenêtre locale est retirée
  *   2.8.0 - Un seul type de produit: recherche et création rapide dans `products` (« Nouveau produit »); un code déjà existant est ajouté tel quel sans modifier sa fiche; pastille « Cmd spéciale »
  *   2.7.0 - Conditions générales unifiées (lib/constants/paymentTerms): « Paiement: <condition
@@ -60,6 +61,7 @@ import {
 } from '../lib/services/pdf-common';
 import AddToOrderButton from './order-list/AddToOrderButton';
 import NewProductModal from './inventory/NewProductModal';
+import { confirmQuantity } from '../lib/utils/quantity';
 import AssociatedItemsButton from './associations/AssociatedItemsButton';
 import { searchWithFallback } from '../lib/utils/productSearch';
 import { buildPriceShiftUpdates } from '../lib/utils/priceShift';
@@ -717,6 +719,7 @@ export default function SoumissionsManager() {
     if (e.key === 'Enter') {
       e.preventDefault();
       if (selectedProductForQuantity && tempQuantity && parseFloat(tempQuantity) > 0) {
+        if (!confirmQuantity(parseFloat(tempQuantity), selectedProductForQuantity.unit)) return;
         addItemToSubmission(selectedProductForQuantity, parseFloat(tempQuantity));
         setShowQuantityInput(false);
         setSelectedProductForQuantity(null);
@@ -1022,6 +1025,8 @@ export default function SoumissionsManager() {
       setEditItemError('Quantité invalide');
       return;
     }
+    // Demandé seulement si la quantité CHANGE (une ligne déjà confirmée n'est pas redemandée)
+    if (qty !== parseFloat(editingItem.quantity) && !confirmQuantity(qty, editingItem.unit)) return;
 
     const newSelling = parseFloat(editItemForm.selling_price) || 0;
     const newCost = parseFloat(editItemForm.cost_price) || 0;
@@ -2561,6 +2566,7 @@ const cleanupFilesForSubmission = async (files) => {
                               type="button"
                               onClick={() => {
                                 if (tempQuantity && parseFloat(tempQuantity) > 0) {
+                                  if (!confirmQuantity(parseFloat(tempQuantity), selectedProductForQuantity.unit)) return;
                                   addItemToSubmission(selectedProductForQuantity, parseFloat(tempQuantity));
                                   setShowQuantityInput(false);
                                   setSelectedProductForQuantity(null);

@@ -1394,6 +1394,13 @@ CRON_SECRET                   # Auth pour cron jobs
     - **Gardés:** sentinelle `invoice_id = -1` + pastille et bouton « Acomba » (BT/BL passés), colonne `ba_acomba`,
       `product_group`. Aucune donnée touchée. Détail: RECOMMANDATIONS.md
 
+51. ~~**Quantités entières ou décimales selon l'unité**~~ - ✅ COMPLÉTÉ (2026-11-29)
+    - `lib/utils/quantity.js` (source unique, testée): Un / Bte / Rl / Pqt / vide = entier; toute autre unité = décimales
+    - BT/BL et Soumissions: confirmation (jamais un refus) pour une décimale sur une unité comptée. AF: décimales
+      permises selon l'unité de la ligne (avant: toujours tronquée)
+    - **Règle:** ne jamais écrire `parseInt(quantité)` ni un `step` en dur sur un champ quantité: passer par
+      `parseQuantity()` / `quantityStep()` / `confirmQuantity()`
+
 ### À faire (priorité utilisateur)
 6. **Statut soumissions** - Import partiel + changement auto "Acceptée" + ref croisée BA
 7. **Bandeau alertes** - BA orphelins / AF reçus sans livraison (reste Phase 3)

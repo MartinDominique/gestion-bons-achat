@@ -11,6 +11,7 @@
  * @version 1.13.0
  * @date 2026-11-29
  * @changelog
+ *   1.13.0 - Quantité: décimales permises selon l'unité de la ligne (M, Pi, Kg...), entier pour « Un »
  *   1.13.0 - Fenêtre « Nouveau produit » commune (components/inventory/NewProductModal.js): catégorie et marque demandées, coûtant CAD/USD, vendant, « Tenu en stock »; l'ancienne fenêtre locale est retirée
  *   1.12.0 - Bouton et fenêtre « Nouveau produit » (remplace « Produit non-inventaire »)
  *   1.11.0 - Destinataire(s) courriel mémorisés avec l'AF (supplier_purchases.recipient_emails):
@@ -65,6 +66,7 @@ import CostPriceField, { useExchangeRate, UsdBadge, CurrencyToggle } from './cur
 import { CURRENCY_CAD, CURRENCY_USD, formatRate } from '../lib/utils/currency';
 import AssociatedItemsButton from './associations/AssociatedItemsButton';
 import NewProductModal from './inventory/NewProductModal';
+import { allowsDecimals, parseQuantity, quantityStep } from '../lib/utils/quantity';
 
 import { 
   CARRIERS,
@@ -1063,8 +1065,9 @@ export const QuantityModal = ({
          <input
             id="quantity-input"
             type="number"
-            step="1"
-            min="1"
+            step={quantityStep(selectedProductForQuantity.unit)}
+            min={allowsDecimals(selectedProductForQuantity.unit) ? '0' : '1'}
+            inputMode={allowsDecimals(selectedProductForQuantity.unit) ? 'decimal' : 'numeric'}
             value={tempQuantity}
             onChange={(e) => setTempQuantity(e.target.value)}
             onKeyDown={handleQuantityKeyDown}
@@ -1087,8 +1090,8 @@ export const QuantityModal = ({
           <button
             type="button"
             onClick={() => {
-              if (tempQuantity && parseInt(tempQuantity) > 0) {
-                addItemToPurchase(selectedProductForQuantity, parseInt(tempQuantity));
+              if (tempQuantity && parseQuantity(tempQuantity, selectedProductForQuantity.unit) > 0) {
+                addItemToPurchase(selectedProductForQuantity, parseQuantity(tempQuantity, selectedProductForQuantity.unit));
                 setShowQuantityInput(false);
                 setSelectedProductForQuantity(null);
                 setTempQuantity('1');
@@ -1161,8 +1164,9 @@ export const SelectedItemsTable = ({
                 <td className="p-2 text-center">
                   <input
                     type="number"
-                    step="1"
-                    min="1"
+                    step={quantityStep(item.unit)}
+                    min={allowsDecimals(item.unit) ? '0' : '1'}
+                    inputMode={allowsDecimals(item.unit) ? 'decimal' : 'numeric'}
                     value={item.quantity}
                     onChange={(e) => updateItemQuantity(item.product_id, e.target.value)}
                     onFocus={(e) => e.target.select()}

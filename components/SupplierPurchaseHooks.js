@@ -6,6 +6,7 @@
  * @version 1.4.1
  * @date 2026-11-29
  * @changelog
+ *   1.4.1 - Quantité d'une ligne d'AF: décimales permises selon l'unité (avant: toujours tronquée à l'entier, impossible de commander 12,5 m)
  *   1.4.1 - Retrait de handleTestEmail (code mort)
  *   1.4.0 - Un seul type de produit: création rapide, mise à jour de prix et dernier fournisseur écrits dans `products` seulement
  *   1.3.0 - Les destinataires courriel cochés dans l'AF (recipient_emails) sont enregistrés
@@ -25,6 +26,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { supabase } from '../lib/supabase';
 import { buildPriceShiftUpdates } from '../lib/utils/priceShift';
+import { parseQuantity } from '../lib/utils/quantity';
 import {
   CURRENCY_CAD,
   CURRENCY_USD,
@@ -686,8 +688,8 @@ const [priceUpdateForm, setPriceUpdateForm] = useState({
   const handleQuantityKeyDown = (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();
-      if (selectedProductForQuantity && tempQuantity && parseInt(tempQuantity) > 0) {
-        addItemToPurchase(selectedProductForQuantity, parseInt(tempQuantity));
+      if (selectedProductForQuantity && tempQuantity && parseQuantity(tempQuantity, selectedProductForQuantity.unit) > 0) {
+        addItemToPurchase(selectedProductForQuantity, parseQuantity(tempQuantity, selectedProductForQuantity.unit));
         setShowQuantityInput(false);
         setSelectedProductForQuantity(null);
         setTempQuantity('1');
@@ -760,7 +762,9 @@ const [priceUpdateForm, setPriceUpdateForm] = useState({
   };
 
   const updateItemQuantity = (productId, quantity) => {
-    const intQuantity = parseInt(quantity);
+    // Décimales permises selon l'unité de la ligne (12,5 m de câble), entier pour « Un »
+    const line = selectedItems.find(item => item.product_id === productId);
+    const intQuantity = parseQuantity(quantity, line?.unit);
     if (intQuantity <= 0 || isNaN(intQuantity)) {
       setSelectedItems(selectedItems.filter(item => item.product_id !== productId));
     } else {
