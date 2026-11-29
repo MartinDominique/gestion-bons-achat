@@ -2981,6 +2981,18 @@ un seul relevé combiné, sous un seul nom.
 - [ ] Plus tard, après validation: supprimer `non_inventory_items` (et la retirer du backup)
 - [ ] Étapes suivantes: composant unique « Nouveau produit », catégories à 2 niveaux + marque, ménage Acomba
 
+### 2026-11-29 - ~~Composant unique « Nouveau produit » (BT/BL, Soumissions, AF)~~ ✅ COMPLETE (2026-11-29)
+Avant: trois fenêtres différentes, sans catégorie ni marque → chaque produit créé depuis un document tombait dans « À classer ».
+
+**Implementation completee (2026-11-29):**
+- `components/inventory/NewProductModal.js` v2.0.0 — props `initial`, `onUseExisting`, `createLabel`, `showStartQty`;
+  un code déjà existant est signalé dès qu'on quitte le champ Code et peut être ajouté tel quel au document
+- `components/work-orders/MaterialSelector.js` v1.14.0 (BT + BL), `components/SoumissionsManager.js` v2.9.0,
+  `components/SupplierPurchaseForms.js` v1.13.0 — utilisent la fenêtre commune; anciennes fenêtres retirées
+- Dans un document, « Tenu en stock » est décoché au départ (comme avant: commande spéciale) et la quantité de départ
+  n'est pas demandée. AF: le fournisseur de l'achat est pré-rempli
+- Reste: `addNonInventoryProduct` et l'état `nonInventoryForm` de `SupplierPurchaseHooks.js` ne servent plus (code mort)
+
 ### 2026-11-29 - ~~Catégorie « Composantes électroniques »~~ ✅ COMPLETE (2026-11-29)
 Demande de Martin: les pièces d'électronique (Newark, Allied, Digi-Key) n'avaient pas de catégorie.
 

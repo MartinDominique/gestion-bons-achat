@@ -8,9 +8,10 @@
  *              - Affichage stock en main + quantité en commande (AF) dans la recherche
  *              - Affichage "En main" (stock) dans le modal d'ajout, le modal d'édition
  *                et la liste des matériaux ajoutés (BT + BL)
- * @version 1.13.0
- * @date 2026-11-28
+ * @version 1.14.0
+ * @date 2026-11-29
  * @changelog
+ *   1.14.0 - Fenêtre « Nouveau produit » commune (components/inventory/NewProductModal.js): catégorie et marque demandées, coûtant CAD/USD, vendant, « Tenu en stock »; l'ancienne fenêtre locale est retirée
  *   1.13.0 - Un seul type de produit: bouton « Nouveau produit » (créé dans `products`, commande spéciale); un code déjà existant n'est plus jamais écrasé (prix/stock à 0); « En main » et « Stock / prix » pour tous les produits
  *   1.12.0 - Le bouton orange devient « Stock / prix » (« Ajuster prix » pour un non-inventaire):
  *            la fenêtre d'ajustement rapide permet aussi de corriger le coûtant et le vendant
@@ -59,6 +60,7 @@ import { matchesNormalized } from '../../lib/utils/productSearch';
 import { materialCodeKey, findDuplicateMaterials } from '../../lib/utils/duplicateMaterials';
 import { DuplicateLineBadge, DUPLICATE_ROW_CLASS } from './DuplicateMaterialsFlag';
 import QuickStockAdjustModal from '../inventory/QuickStockAdjustModal';
+import NewProductModal from '../inventory/NewProductModal';
 
 // Composant clavier numérique personnalisé
 function NumericKeypad({ value, onChange, onEnter, shouldReplace = false }) {
@@ -215,11 +217,6 @@ export default function MaterialSelector({
   const [isNegativeQuantity, setIsNegativeQuantity] = useState(false);
 
   const [showQuickAddModal, setShowQuickAddModal] = useState(false);
-  const [quickAddForm, setQuickAddForm] = useState({
-    product_id: '',
-    description: '',
-    unit: 'UN'
-  });
 
   // Chargement initial des produits avec cache
   useEffect(() => {
@@ -658,95 +655,31 @@ const deleteMaterialFromModal = () => {
     onMaterialsChange([...added, ...safeMaterials]);
   };
 
-  // AJOUT RAPIDE D'UN NOUVEAU PRODUIT (fiche « commande spéciale » dans `products`)
-      const saveQuickAddProduct = async () => {
-        // Validation
-        if (!quickAddForm.product_id || !quickAddForm.description) {
-          alert('⚠️ Code produit et description sont requis');
-          return;
-        }
-      
-        try {
-          const nonInventoryData = {
-            product_id: quickAddForm.product_id.trim().toUpperCase(),
-            description: quickAddForm.description.trim().toUpperCase(),
-            unit: quickAddForm.unit || 'UN',
-            product_group: 'Divers',
-            selling_price: 0,
-            cost_price: 0,
-            stock_qty: 0,
-            is_non_inventory: true
-          };
-
-          // Vérifier si le code existe déjà
-          const { data: existingItem, error: checkError } = await supabase
-            .from('products')
-            .select('*')
-            .eq('product_id', nonInventoryData.product_id)
-            .maybeSingle();
-
-          if (checkError) throw checkError;
-
-          let savedProduct;
-          if (existingItem) {
-            // Le code existe déjà: on prend la fiche telle quelle. JAMAIS de mise à jour ici
-            // (ça remettrait le stock et les prix d'un produit existant à zéro).
-            savedProduct = existingItem;
-            alert(`Le produit ${existingItem.product_id} existe déjà dans l'inventaire: il est ajouté tel quel.`);
-          } else {
-            // Création
-            const { data, error } = await supabase
-              .from('products')
-              .insert([nonInventoryData])
-              .select()
-              .single();
-            
-            if (error) throw error;
-            savedProduct = data;
-            console.log('✅ Nouveau produit créé:', savedProduct);
-          }
-      
-          // Ajouter directement au bon de travail
-          if (savedProduct) {
-            const newMaterial = {
-              id: Date.now().toString(),
-              product_id: savedProduct.product_id,
-              product: {
-                id: savedProduct.product_id,
-                product_id: savedProduct.product_id,
-                description: savedProduct.description,
-                unit: savedProduct.unit,
-                product_group: savedProduct.product_group || 'Divers',
-                cost_price: parseFloat(savedProduct.cost_price) || 0,
-                selling_price: parseFloat(savedProduct.selling_price) || 0,
-                stock_qty: parseFloat(savedProduct.stock_qty) || 0
-              },
-              quantity: 1,
-              unit: savedProduct.unit,
-              notes: '',
-              showPrice: false
-            };
-      
-            const safeMaterials = materials || [];
-            onMaterialsChange([newMaterial, ...safeMaterials]);
-          }
-      
-          // Réinitialiser et fermer
-          setShowQuickAddModal(false);
-          setQuickAddForm({
-            product_id: '',
-            description: '',
-            unit: 'UN'
-          });
-      
-          // Recharger les produits
-          await loadProducts(true);
-      
-        } catch (error) {
-          console.error('❌ Erreur sauvegarde:', error);
-          alert(`❌ Erreur: ${error.message}`);
-        }
-      };
+  // « Nouveau produit »: la fiche créée (ou déjà existante) est ajoutée au document
+  const addNewProductToMaterials = async (savedProduct) => {
+    if (!savedProduct) return;
+    const newMaterial = {
+      id: Date.now().toString(),
+      product_id: savedProduct.product_id,
+      product: {
+        id: savedProduct.product_id,
+        product_id: savedProduct.product_id,
+        description: savedProduct.description,
+        unit: savedProduct.unit,
+        product_group: savedProduct.product_group || 'Divers',
+        cost_price: parseFloat(savedProduct.cost_price) || 0,
+        selling_price: parseFloat(savedProduct.selling_price) || 0,
+        stock_qty: parseFloat(savedProduct.stock_qty) || 0
+      },
+      quantity: 1,
+      unit: savedProduct.unit,
+      notes: '',
+      showPrice: false
+    };
+    onMaterialsChange([newMaterial, ...(materials || [])]);
+    setShowQuickAddModal(false);
+    try { await loadProducts(true); } catch (e) { console.error('Rechargement des produits:', e); }
+  };
 
  return (
   <div className="space-y-4">
@@ -1389,135 +1322,16 @@ const deleteMaterialFromModal = () => {
         </div>
       )}
 
-      {/* Fenêtre d'ajout rapide d'un nouveau produit */}
+      {/* Fenêtre « Nouveau produit » (la même que dans l'Inventaire, Soumissions et AF) */}
       {showQuickAddModal && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-[70]">
-          <div className="bg-white dark:bg-gray-900 rounded-lg w-full max-w-lg">
-            {/* Header */}
-            <div className="bg-orange-600 text-white p-4 rounded-t-lg flex items-center justify-between">
-              <h3 className="text-lg font-semibold dark:text-gray-100">➕ Nouveau produit</h3>
-              <button
-                onClick={() => {
-                  setShowQuickAddModal(false);
-                  setQuickAddForm({ product_id: '', description: '', unit: 'UN' });
-                }}
-                className="text-white hover:text-gray-200"
-              >
-                <X size={20} />
-              </button>
-            </div>
-            
-            {/* Formulaire */}
-            <div className="p-6 space-y-4 dark:bg-gray-900">
-              {/* Code Produit */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                  Code Produit / # Pièce *
-                </label>
-                <input
-                  type="text"
-                  value={quickAddForm.product_id}
-                  onChange={(e) => setQuickAddForm({
-                    ...quickAddForm,
-                    product_id: e.target.value
-                  })}
-                  onBlur={(e) => setQuickAddForm(prev => ({...prev, product_id: prev.product_id.toUpperCase()}))}
-                  placeholder="Ex: TEMP-001, SERVICE-XYZ"
-                  autoCorrect="off"
-                  autoCapitalize="off"
-                  spellCheck={false}
-                  style={{ textTransform: 'uppercase' }}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-orange-500 dark:bg-gray-800 dark:text-gray-100 uppercase"
-                  maxLength={50}
-                  autoFocus
-                />
-                <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                  Identifiant unique pour ce produit/service
-                </p>
-              </div>
-
-              {/* Description */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                  Description *
-                </label>
-                <textarea
-                  rows={3}
-                  value={quickAddForm.description}
-                  onChange={(e) => setQuickAddForm({
-                    ...quickAddForm,
-                    description: e.target.value
-                  })}
-                  onBlur={(e) => setQuickAddForm(prev => ({...prev, description: prev.description.toUpperCase()}))}
-                  style={{ textTransform: 'uppercase' }}
-                  placeholder="Description détaillée du produit ou service..."
-                  autoCorrect="on"
-                  autoCapitalize="sentences"
-                  spellCheck={true}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-orange-500 dark:bg-gray-800 dark:text-gray-100"
-                  maxLength={200}
-                />
-                <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                  {quickAddForm.description.length}/200 caractères
-                </p>
-              </div>
-
-              {/* Unité */}
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">
-                  Unité
-                </label>
-                <select
-                  value={quickAddForm.unit}
-                  onChange={(e) => setQuickAddForm({
-                    ...quickAddForm, 
-                    unit: e.target.value
-                  })}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-orange-500 dark:bg-gray-800 dark:text-gray-100"
-                >
-                  <option value="UN">UN - Unité</option>
-                  <option value="M">M - Mètre</option>
-                  <option value="PI">PI - Pied</option>
-                  <option value="L">L - Litre</option>
-                  <option value="H">H - Heure</option>
-                  <option value="KG">KG - Kilogramme</option>
-                  <option value="M2">M² - Mètre carré</option>
-                  <option value="PI2">PI² - Pied carré</option>
-                </select>
-              </div>
-
-              {/* Info */}
-              <div className="bg-blue-50 dark:bg-blue-900/20 border border-blue-200 dark:border-blue-700 rounded-lg p-3">
-                <p className="text-sm text-blue-800 dark:text-blue-300">
-                  💡 Ce produit sera sauvegardé dans votre base de données et 
-                  pourra être réutilisé pour d'autres bons de travail
-                </p>
-              </div>
-            </div>
-            
-            {/* Actions */}
-            <div className="p-4 bg-gray-50 dark:bg-gray-800 border-t dark:border-gray-700 flex gap-3 rounded-b-lg">
-              <button
-                type="button"
-                onClick={() => {
-                  setShowQuickAddModal(false);
-                  setQuickAddForm({ product_id: '', description: '', unit: 'UN' });
-                }}
-                className="flex-1 bg-gray-300 dark:bg-gray-700 hover:bg-gray-400 dark:hover:bg-gray-600 text-gray-800 dark:text-gray-200 font-semibold py-3 px-4 rounded-lg"
-              >
-                Annuler
-              </button>
-              <button
-                type="button"
-                onClick={saveQuickAddProduct}
-                disabled={!quickAddForm.product_id || !quickAddForm.description}
-                className="flex-1 bg-orange-600 hover:bg-orange-700 text-white font-bold py-3 px-4 rounded-lg disabled:bg-gray-300 disabled:cursor-not-allowed"
-              >
-                ✅ Sauvegarder et Ajouter
-              </button>
-            </div>
-          </div>
-        </div>
+        <NewProductModal
+          initial={{ stocked: false }}
+          showStartQty={false}
+          createLabel="Créer et ajouter"
+          onClose={() => setShowQuickAddModal(false)}
+          onCreated={addNewProductToMaterials}
+          onUseExisting={addNewProductToMaterials}
+        />
       )}
     </div>
   );

@@ -1,6 +1,7 @@
 /**
  * @file components/inventory/NewProductModal.js
- * @description Fenêtre « Nouveau produit » de la page Gestion Inventaire.
+ * @description Fenêtre « Nouveau produit », LA MÊME partout: Gestion Inventaire, BT/BL
+ *              (MaterialSelector), Soumissions et Achats fournisseurs.
  *              - Crée UNE fiche dans `products` (seule table de produits depuis le 2026-11-28)
  *              - Champs: code, unité, description, fournisseur, coûtant (CAD ou USD),
  *                vendant (boutons de marge 27 / 30 / 35 %), quantité de départ,
@@ -9,11 +10,12 @@
  *                semblable existe (tirets, espaces et accents ignorés)
  *              - Quantité de départ > 0: mouvement d'inventaire IN (historique)
  *              - Ne modifie JAMAIS une fiche existante
- *              Premier morceau du composant unique « Nouveau produit » (étape 2 du
- *              chantier Catalogue produits): à réutiliser dans BT/BL, Soumissions et AF.
- * @version 1.1.0
- * @date 2026-11-28
+ *              - Dans un document (prop onUseExisting): un code qui existe déjà peut être
+ *                ajouté tel quel au document, sans toucher sa fiche
+ * @version 2.0.0
+ * @date 2026-11-29
  * @changelog
+ *   2.0.0 - Composant unique: utilisé aussi par BT/BL, Soumissions et AF (props initial, onUseExisting, createLabel, showStartQty). Catégorie et marque demandées partout: plus de produit créé sans classement depuis un document
  *   1.1.0 - Catégorie et marque obligatoires, avec suggestion automatique selon le code et la description (un tap pour l'accepter); « À classer » et « Aucune marque / inconnue » permis
  *   1.0.0 - Version initiale
  */
@@ -59,9 +61,30 @@ const labelClass = 'block text-sm font-medium text-gray-700 dark:text-gray-300 m
  *  - onClose(): ferme sans rien créer
  *  - onCreated(product): fiche créée (ligne `products` complète)
  *  - userLabel: nom court de l'utilisateur (note du mouvement d'inventaire)
+ *  - initial: valeurs de départ { code, description, supplier, stocked } (facultatif)
+ *  - onUseExisting(product): dans un document; si le code existe déjà, offre de
+ *    l'ajouter tel quel (sa fiche n'est jamais modifiée)
+ *  - createLabel: texte du bouton (défaut « Créer le produit »)
+ *  - showStartQty: affiche « Quantité de départ » (défaut true; false dans un document)
  */
-export default function NewProductModal({ onClose, onCreated, userLabel = 'utilisateur' }) {
-  const [form, setForm] = useState(EMPTY);
+export default function NewProductModal({
+  onClose,
+  onCreated,
+  userLabel = 'utilisateur',
+  initial = null,
+  onUseExisting = null,
+  createLabel = 'Créer le produit',
+  showStartQty = true,
+}) {
+  const [start] = useState(() => ({
+    ...EMPTY,
+    ...(initial?.code ? { code: String(initial.code) } : {}),
+    ...(initial?.description ? { description: String(initial.description) } : {}),
+    ...(initial?.supplier ? { supplier: String(initial.supplier) } : {}),
+    ...(typeof initial?.stocked === 'boolean' ? { stocked: initial.stocked } : {}),
+  }));
+  const [form, setForm] = useState(start);
+  const [existing, setExisting] = useState(null); // fiche déjà au catalogue (même code)
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [similar, setSimilar] = useState(null); // codes semblables à confirmer
@@ -78,7 +101,7 @@ export default function NewProductModal({ onClose, onCreated, userLabel = 'utili
 
   useEffect(() => { setMounted(true); }, []);
 
-  const dirty = Object.keys(EMPTY).some((k) => form[k] !== EMPTY[k]);
+  const dirty = Object.keys(EMPTY).some((k) => form[k] !== start[k]);
 
   const close = () => {
     if (saving) return;
@@ -96,11 +119,36 @@ export default function NewProductModal({ onClose, onCreated, userLabel = 'utili
     setForm((prev) => ({ ...prev, ...patch }));
     setError('');
     setSimilar(null);
+    setExisting(null);
   };
 
   const cost = parseFloat(form.cost_price) || 0;
   const selling = parseFloat(form.selling_price) || 0;
   const marginPct = cost > 0 && selling > 0 ? ((selling - cost) / cost) * 100 : null;
+
+  // Code déjà au catalogue (casse ignorée) → la fiche complète, sinon null
+  const findExisting = async (code) => {
+    const { data, error: err } = await supabase
+      .from('products')
+      .select('*')
+      .ilike('product_id', escapeLike(code))
+      .limit(1);
+    if (err) throw err;
+    return data && data.length > 0 ? data[0] : null;
+  };
+
+  // Dans un document: dès qu'on quitte le champ Code, signaler un produit qui existe déjà
+  const checkCodeOnBlur = async () => {
+    const code = form.code.trim().toUpperCase();
+    setForm((prev) => ({ ...prev, code }));
+    if (!code || !onUseExisting) return;
+    try {
+      const found = await findExisting(code);
+      if (found) setExisting(found);
+    } catch (err) {
+      console.error('Vérification du code:', err);
+    }
+  };
 
   const save = async (confirmedSimilar = false) => {
     const code = form.code.trim().toUpperCase();
@@ -121,7 +169,7 @@ export default function NewProductModal({ onClose, onCreated, userLabel = 'utili
       setError('Choisissez une marque (ou « Aucune marque / inconnue »).');
       return;
     }
-    const qty = parseFloat(form.stock_qty) || 0;
+    const qty = showStartQty ? (parseFloat(form.stock_qty) || 0) : 0;
     if (qty < 0) {
       setError('La quantité de départ ne peut pas être négative.');
       return;
@@ -131,14 +179,10 @@ export default function NewProductModal({ onClose, onCreated, userLabel = 'utili
     setError('');
     try {
       // 1. Code déjà utilisé (casse ignorée) → refus
-      const { data: exact, error: exactErr } = await supabase
-        .from('products')
-        .select('product_id, description')
-        .ilike('product_id', escapeLike(code))
-        .limit(5);
-      if (exactErr) throw exactErr;
-      if (exact && exact.length > 0) {
-        setError(`Le code ${exact[0].product_id} existe déjà (${exact[0].description || 'sans description'}). Ouvrez sa fiche avec la recherche.`);
+      const found = await findExisting(code);
+      if (found) {
+        if (onUseExisting) setExisting(found);
+        else setError(`Le code ${found.product_id} existe déjà (${found.description || 'sans description'}). Ouvrez sa fiche avec la recherche.`);
         return;
       }
 
@@ -241,7 +285,7 @@ export default function NewProductModal({ onClose, onCreated, userLabel = 'utili
                 type="text"
                 value={form.code}
                 onChange={(e) => set({ code: e.target.value })}
-                onBlur={() => setForm((prev) => ({ ...prev, code: prev.code.trim().toUpperCase() }))}
+                onBlur={checkCodeOnBlur}
                 autoCorrect="off"
                 autoCapitalize="off"
                 spellCheck={false}
@@ -368,6 +412,7 @@ export default function NewProductModal({ onClose, onCreated, userLabel = 'utili
             )}
           </div>
 
+          {showStartQty && (
           <div>
             <label className={labelClass}>Quantité de départ (en main)</label>
             <input
@@ -384,6 +429,7 @@ export default function NewProductModal({ onClose, onCreated, userLabel = 'utili
               placeholder="0"
             />
           </div>
+          )}
 
           <label className="flex items-start gap-3 min-h-[44px] cursor-pointer rounded-lg border border-gray-200 dark:border-gray-700 p-3">
             <input
@@ -399,6 +445,26 @@ export default function NewProductModal({ onClose, onCreated, userLabel = 'utili
               </span>
             </span>
           </label>
+
+          {existing && (
+            <div className="rounded-lg border border-blue-300 dark:border-blue-700 bg-blue-50 dark:bg-blue-900/20 p-3 text-sm text-blue-900 dark:text-blue-200">
+              <div className="font-medium flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0" /> Ce code existe déjà dans l'inventaire:
+              </div>
+              <div className="mt-1">
+                <span className="font-mono">{existing.product_id}</span> — {existing.description || 'sans description'}
+              </div>
+              <button
+                type="button"
+                onClick={() => onUseExisting(existing)}
+                disabled={saving}
+                className="mt-3 min-h-[44px] px-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-medium disabled:opacity-50"
+              >
+                Ajouter ce produit tel quel
+              </button>
+              <div className="mt-2 text-xs">Sa fiche n'est pas modifiée. Pour un nouveau produit, changez le code.</div>
+            </div>
+          )}
 
           {similar && (
             <div className="rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-900/20 p-3 text-sm text-amber-900 dark:text-amber-200">
@@ -444,7 +510,7 @@ export default function NewProductModal({ onClose, onCreated, userLabel = 'utili
             className="flex-1 min-h-[44px] rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-medium disabled:opacity-50 flex items-center justify-center gap-2"
           >
             {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
-            Créer le produit
+            {createLabel}
           </button>
         </div>
       </div>

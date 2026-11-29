@@ -1371,8 +1371,11 @@ CRON_SECRET                   # Auth pour cron jobs
       `20261129_add_electronics_category.sql`, **appliquée** (55 produits « à classer » classés). `taxonomy.js` et
       `rules.js` v1.1.0. **Règle:** une nouvelle catégorie s'ajoute par migration + `lib/catalog/taxonomy.js`
       (jamais depuis l'interface), et ses règles vont à la FIN de `KEYWORD_RULES` pour ne rien reclasser
-    - **Reste:** classer les « à classer »; composant unique « Nouveau produit » (BT/BL, Soumissions, AF); gestion
-      des marques; ménage Acomba
+    - **Composant unique « Nouveau produit » (2026-11-29):** `components/inventory/NewProductModal.js` v2.0.0 est
+      la SEULE fenêtre de création de produit (Inventaire, BT/BL, Soumissions, AF): catégorie et marque demandées
+      partout. Dans un document, un code qui existe déjà est offert « tel quel » (fiche jamais modifiée).
+      **Règle:** ne jamais recréer une fenêtre de création de produit locale à un module
+    - **Reste:** classer les « à classer »; gestion des marques
 
 49. ~~**Inventaire: suppression de plusieurs produits à la fois**~~ - ✅ COMPLÉTÉ (2026-11-28)
     - « À classer » → cocher → « Supprimer la sélection… » → vérification serveur → confirmation
