@@ -1,9 +1,10 @@
 /**
  * @file app/api/send-daily-report/route.js
  * @description Envoi automatique du rapport quotidien (BA clients) par courriel (Resend)
- * @version 1.1.0
- * @date 2026-11-03
+ * @version 1.2.0
+ * @date 2026-11-29
  * @changelog
+ *   1.2.0 - Colonne « Client » (client_name) à la place de « BA Acomba »
  *   1.1.0 - `export const dynamic = 'force-dynamic'`: sans cette directive, Next.js 14
  *           met en cache statique une route GET() sans paramètre => le rapport pouvait
  *           être généré à partir de données figées au dernier déploiement
@@ -89,7 +90,7 @@ async function sendDailyReport() {
         id,
         purchase_number,
         supplier_name,
-        ba_acomba,
+        client_name,
         linked_po_number,
         created_at,
         delivery_date,
@@ -124,7 +125,7 @@ async function sendDailyReport() {
             <tr style="${rowStyle}">
               <td style="padding: 12px; border: 1px solid #e5e7eb;">${purchase.purchase_number || 'N/A'}</td>
               <td style="padding: 12px; border: 1px solid #e5e7eb;">${purchase.supplier_name || 'N/A'}</td>
-              <td style="padding: 12px; border: 1px solid #e5e7eb;">${purchase.ba_acomba || 'N/A'}</td>
+              <td style="padding: 12px; border: 1px solid #e5e7eb;">${purchase.client_name || '—'}</td>
               <td style="padding: 12px; border: 1px solid #e5e7eb;">${purchase.linked_po_number || 'N/A'}</td>
               <td style="padding: 12px; border: 1px solid #e5e7eb;">${formatDate(purchase.created_at)}</td>
               <td style="padding: 12px; border: 1px solid #e5e7eb;">${formatDate(purchase.delivery_date)}</td>
@@ -236,7 +237,7 @@ async function sendDailyReport() {
             <tr style="background-color: #f9fafb;">
               <th style="padding: 15px 12px; border: 1px solid #e5e7eb; text-align: left; font-weight: 600; color: #374151; font-size: 12px;">#Commande</th>
               <th style="padding: 15px 12px; border: 1px solid #e5e7eb; text-align: left; font-weight: 600; color: #374151; font-size: 12px;">Fournisseur</th>
-              <th style="padding: 15px 12px; border: 1px solid #e5e7eb; text-align: left; font-weight: 600; color: #374151; font-size: 12px;">BA Acomba</th>
+              <th style="padding: 15px 12px; border: 1px solid #e5e7eb; text-align: left; font-weight: 600; color: #374151; font-size: 12px;">Client</th>
               <th style="padding: 15px 12px; border: 1px solid #e5e7eb; text-align: left; font-weight: 600; color: #374151; font-size: 12px;">PO Client</th>
               <th style="padding: 15px 12px; border: 1px solid #e5e7eb; text-align: left; font-weight: 600; color: #374151; font-size: 12px;">Date Création</th>
               <th style="padding: 15px 12px; border: 1px solid #e5e7eb; text-align: left; font-weight: 600; color: #374151; font-size: 12px;">Date prévue</th>
@@ -265,8 +266,8 @@ async function sendDailyReport() {
                   
                   <div style="display: flex; gap: 15px; margin-bottom: 8px;">
                     <div style="flex: 1;">
-                      <div class="mobile-label">BA Acomba</div>
-                      <div class="mobile-value">${purchase.ba_acomba || 'N/A'}</div>
+                      <div class="mobile-label">Client</div>
+                      <div class="mobile-value">${purchase.client_name || '—'}</div>
                     </div>
                     <div style="flex: 1;">
                       <div class="mobile-label">PO Client</div>

@@ -8,9 +8,10 @@
  *              - Badge visuel Inventaire vs Non-inventaire
  *              - En main (stock_qty), En commande (AF), Réservé (BT/BL)
  *              - Modal unifié : Édition + Historique mouvements + Historique prix
- * @version 3.24.1
- * @date 2026-11-28
+ * @version 3.25.0
+ * @date 2026-11-29
  * @changelog
+ *   3.25.0 - Retrait du bouton « Import » (ancien import CSV d'Acomba: il écrasait prix, stock et groupe des fiches sans confirmation)
  *   3.24.1 - « À classer »: la barre de classement en lot (catégorie, marque, Appliquer, suggestions, supprimer) reste collée sous la navigation pendant le défilement de la liste
  *   3.24.0 - « À classer »: bouton « Supprimer la sélection… » (vérification serveur, fenêtre de confirmation: supprimés / gardés avec la raison; seuls les produits jamais utilisés sont supprimés, copie gardée dans deleted_products)
  *   3.23.0 - Catalogue: filtres Catégorie / Marque / Tenu en stock, bouton « À classer (n) » avec sélection multiple et classement en lot (catégorie, marque, « Accepter les suggestions »), pastilles catégorie + marque sur les lignes, catégorie et marque dans la fiche. Fix: la quantité en stock n'est plus arrondie à l'entier à la sauvegarde (1,83 restait 1)
@@ -216,8 +217,6 @@ export default function InventoryManager() {
   const [panelDirty, setPanelDirty] = useState(false);
 
   // États pour l'upload d'inventaire
-  const [showInventoryUpload, setShowInventoryUpload] = useState(false);
-  const [uploadingInventory, setUploadingInventory] = useState(false);
 
   // Toast notification (auto-disparaissant)
   const [toast, setToast] = useState(null); // { message, type: 'success' | 'error' }
@@ -825,46 +824,6 @@ export default function InventoryManager() {
   };
 
   // ===== UPLOAD INVENTAIRE =====
-  const handleInventoryUpload = async (event) => {
-    const file = event.target.files[0];
-    if (!file) return;
-
-    setUploadingInventory(true);
-
-    try {
-      const formData = new FormData();
-      formData.append('file', file);
-
-      const response = await fetch('/api/import-inventory', {
-        method: 'POST',
-        body: formData
-      });
-
-      if (response.ok) {
-        const result = await response.json();
-        alert(`Inventaire importé avec succès !\n${result.message || 'Produits mis à jour'}`);
-        // Recharger les groupes et si on avait des résultats, les rafraîchir
-        await loadProductGroups();
-        await loadQuantities();
-        if (loadMode === 'all') {
-          await loadAll();
-        } else if (loadMode === 'group' && selectedLoadGroup) {
-          await loadByGroup(selectedLoadGroup);
-        } else if (loadMode === 'search' && searchTerm.length >= 2) {
-          await performSearch(searchTerm);
-        }
-      } else {
-        const errorData = await response.json();
-        alert(`Erreur lors de l'import: ${errorData.error || 'Erreur inconnue'}`);
-      }
-    } catch (error) {
-      console.error('Erreur upload inventaire:', error);
-      alert('Erreur lors de l\'upload du fichier');
-    } finally {
-      setUploadingInventory(false);
-      setShowInventoryUpload(false);
-    }
-  };
 
   // ===== FORMATAGE =====
   const formatMovementDate = (dateString) => {
@@ -1343,13 +1302,6 @@ export default function InventoryManager() {
           </div>
 
           <div className="flex gap-2">
-            <button
-              onClick={() => setShowInventoryUpload(true)}
-              className="px-3 py-2 bg-white/10 border border-white/20 rounded-lg text-xs font-medium hover:bg-white/20 disabled:opacity-50 flex items-center"
-            >
-              <Upload className="w-4 h-4 mr-1" />
-              <span className="hidden sm:inline">Import</span>
-            </button>
             {loadMode !== 'idle' && (
               <button
                 onClick={clearResults}
@@ -2561,51 +2513,6 @@ export default function InventoryManager() {
         </div>
       )}
 
-      {/* Modal upload inventaire */}
-      {showInventoryUpload && (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white dark:bg-gray-900 rounded-lg w-full max-w-md">
-            <div className="p-4 sm:p-6">
-              <h3 className="text-lg font-semibold dark:text-gray-100 mb-4">
-                <Upload className="w-5 h-5 inline mr-2 text-blue-600" />
-                Importer Inventaire
-              </h3>
-              <div className="space-y-4">
-                <p className="text-sm text-gray-600 dark:text-gray-400">
-                  Sélectionnez votre fichier d'inventaire Excel (.xlsx, .xls) ou CSV
-                </p>
-                <input
-                  type="file"
-                  accept=".xlsx,.xls,.csv"
-                  onChange={handleInventoryUpload}
-                  className="block w-full text-sm text-gray-500
-                    file:mr-4 file:py-2 file:px-4
-                    file:rounded-full file:border-0
-                    file:text-sm file:font-semibold
-                    file:bg-blue-50 file:text-blue-700
-                    hover:file:bg-blue-100"
-                  disabled={uploadingInventory}
-                />
-                {uploadingInventory && (
-                  <div className="flex items-center justify-center p-4">
-                    <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-blue-600 mr-2"></div>
-                    <span className="text-blue-600">Import en cours...</span>
-                  </div>
-                )}
-                <div className="flex gap-3">
-                  <button
-                    onClick={() => setShowInventoryUpload(false)}
-                    disabled={uploadingInventory}
-                    className="flex-1 px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800"
-                  >
-                    Annuler
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Modal diagnostic "Voir détail" - liste des BT/BL qui réservent un item */}
       {/* ===== MODAL RECALCUL DES COÛTANTS USD ===== */}

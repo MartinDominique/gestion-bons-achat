@@ -1388,6 +1388,12 @@ CRON_SECRET                   # Auth pour cron jobs
       v3.24.1). **Règle:** le conteneur de `ClientSplitViewWrapper.js` (v2.1.1) est en `overflow-x-clip` quand le
       panneau est fermé; ne pas le remettre en `overflow-hidden`, sinon plus aucun `sticky` ne colle dans les pages
 
+50. ~~**Ménage Acomba / Dominique**~~ - ✅ COMPLÉTÉ (2026-11-29)
+    - Retirés: import CSV de l'Inventaire (`/api/import-inventory`), `/api/send-inventory-report`, `/api/send-report`,
+      courriel de test « Dominique » des AF. Rapport quotidien: colonne « Client » au lieu de « BA Acomba »
+    - **Gardés:** sentinelle `invoice_id = -1` + pastille et bouton « Acomba » (BT/BL passés), colonne `ba_acomba`,
+      `product_group`. Aucune donnée touchée. Détail: RECOMMANDATIONS.md
+
 ### À faire (priorité utilisateur)
 6. **Statut soumissions** - Import partiel + changement auto "Acceptée" + ref croisée BA
 7. **Bandeau alertes** - BA orphelins / AF reçus sans livraison (reste Phase 3)

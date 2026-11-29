@@ -5,9 +5,10 @@
  *              - Section Taux & Tarifs horaires (taux régulier, 1.5x, 2x, augmentation)
  *              - Section Facturation (numéros taxes, taux TPS/TVQ, conditions, N° facture)
  *              - Section Sauvegarde & Restauration (procédure + lien vers /admin/restore)
- * @version 2.10.0
- * @date 2026-11-28
+ * @version 2.10.1
+ * @date 2026-11-29
  * @changelog
+ *   2.10.1 - Texte du numéro de facture: plus de mention d'Acomba
  *   2.10.0 - Onglets « Général » / « Catégories de produits » (renommer une catégorie: components/catalog/CategoryRenamePanel.js)
  *   2.9.0 - Section Facturation: case « Permettre la suppression d'un paiement depuis la fenêtre
  *           Paiements (onglet Factures) » (allow_payment_delete_from_invoices, décochée par défaut);
@@ -804,7 +805,7 @@ export default function ParametresPage() {
                   spellCheck={false}
                 />
                 <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
-                  Entrez le numéro courant d&apos;Acomba. S&apos;incrémente automatiquement après chaque facture.
+                  Numéro de la prochaine facture. S&apos;incrémente automatiquement après chaque facture.
                 </p>
               </div>
             </div>

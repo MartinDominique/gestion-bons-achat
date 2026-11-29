@@ -3,9 +3,10 @@
  * @description Hook principal de la gestion des achats fournisseurs (AF): états, chargement,
  *              recherche produits, lignes d'AF (ajout/quantité/prix/devise), sauvegarde,
  *              marquage « À commander », réception, fournisseurs et adresses.
- * @version 1.4.0
- * @date 2026-11-28
+ * @version 1.4.1
+ * @date 2026-11-29
  * @changelog
+ *   1.4.1 - Retrait de handleTestEmail (code mort)
  *   1.4.0 - Un seul type de produit: création rapide, mise à jour de prix et dernier fournisseur écrits dans `products` seulement
  *   1.3.0 - Les destinataires courriel cochés dans l'AF (recipient_emails) sont enregistrés
  *           avec l'AF (2 chemins de sauvegarde) et donc rappelés à la réouverture
@@ -54,7 +55,6 @@ import {
   
   // Services
   generatePurchaseNumber,
-  testEmailFunction,
   
   // Utils
   formatCurrency,
@@ -1528,18 +1528,6 @@ const [priceUpdateForm, setPriceUpdateForm] = useState({
     }
   };
 
-  const handleTestEmail = async () => {
-    try {
-      setIsLoadingEmail(true);
-      setEmailStatus('Test en cours...');
-      await testEmailFunction();
-      setEmailStatus('✅ Test email envoyé');
-    } catch (error) {
-      setEmailStatus(`❌ Erreur test: ${error.message}`);
-    } finally {
-      setIsLoadingEmail(false);
-    }
-  };
 
   // ===== FILTRAGE AMÉLIORÉ AVEC DATE DE CRÉATION =====
   const filteredPurchases = supplierPurchases.filter(purchase => {
@@ -1645,6 +1633,8 @@ const [priceUpdateForm, setPriceUpdateForm] = useState({
     setShowImportSubmissionModal,
     availableSubmissions,
     selectedSubmissionForImport,
+    setSelectedSubmissionForImport,
+    setItemsToImport,
     itemsToImport,
     loadingSubmissions,
     emailStatus,
@@ -1741,7 +1731,6 @@ const [priceUpdateForm, setPriceUpdateForm] = useState({
     shouldShowBilingual,
     isCanadianSupplier,
     handleFixExistingPurchases,
-    handleTestEmail,
     loadSupplierPurchases,
     
     // Données filtrées

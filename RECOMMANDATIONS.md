@@ -2981,6 +2981,22 @@ un seul relevé combiné, sous un seul nom.
 - [ ] Plus tard, après validation: supprimer `non_inventory_items` (et la retirer du backup)
 - [ ] Étapes suivantes: composant unique « Nouveau produit », catégories à 2 niveaux + marque, ménage Acomba
 
+### 2026-11-29 - ~~Ménage Acomba / Dominique~~ ✅ COMPLETE (2026-11-29)
+Acomba est abandonné pour de bon. Seul le code mort est retiré; aucune donnée importée n'est touchée.
+
+**Implementation completee (2026-11-29):**
+- Retiré: bouton « Import » de l'Inventaire + `app/api/import-inventory/route.js` (import CSV au format Acomba: il
+  écrasait prix, stock et groupe des fiches existantes, sans aperçu ni confirmation)
+- Retiré: `app/api/send-inventory-report/route.js` (« rapport hebdo pour Dominique ») et `app/api/send-report/route.js`:
+  aucune page, tâche planifiée ni workflow ne les appelait
+- Retiré: `sendEmailToDominique`, `testEmailFunction`, `DOMINIQUE_EMAIL` (`SupplierPurchaseServices.js` v2.5.2),
+  `handleTestEmail` (`SupplierPurchaseHooks.js` v1.4.1, `SupplierPurchaseManager.js` v1.4.3)
+- `app/api/send-daily-report/route.js` v1.2.0 — colonne « Client » au lieu de « BA Acomba »
+- `app/(protected)/parametres/page.js` v2.10.1 — texte du numéro de facture sans mention d'Acomba
+- **Gardé volontairement:** la pastille ambre « Acomba » (`invoice_id = -1`) et le bouton « Marquer facturé (Acomba) »
+  (des BT/BL passés la portent), la colonne `supplier_purchases.ba_acomba` (affichée dans le panneau d'un ancien AF),
+  `products.product_group` (ancien groupe)
+
 ### 2026-11-29 - ~~Composant unique « Nouveau produit » (BT/BL, Soumissions, AF)~~ ✅ COMPLETE (2026-11-29)
 Avant: trois fenêtres différentes, sans catégorie ni marque → chaque produit créé depuis un document tombait dans « À classer ».
 
