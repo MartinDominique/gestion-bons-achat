@@ -476,6 +476,7 @@ const total = subtotal + tps + tvq;
 /api/panel-layouts/[id]                → Panneau virtuel: une disposition (GET, PUT sauvegarde avec verrou de version → 409, DELETE)
 /api/panel-layouts/[id]/versions       → Panneau virtuel: historique de versions (GET liste / ?version_id=, POST version manuelle)
 /api/panel-layouts/[id]/send-enclosure → Panneau virtuel: ajoute le boîtier retenu à la soumission liée (GET aperçu / POST)
+/api/panel-layouts/[id]/materials     → Panneau virtuel: matériel de la soumission liée (GET lignes + fiches / POST plusieurs fiches + résumé d'import recalculé)
 /api/panel-specs/photo                 → Panneau virtuel: 2 photos par fiche (POST multipart / DELETE), bucket privé panel-photos
 /api/health                            → Ping base de données (ok/slow/down + latence) — voyant BD de la navigation
 /api/cron/backup                       → Backup quotidien
@@ -1303,6 +1304,12 @@ CRON_SECRET                   # Auth pour cron jobs
       boîtier retenu à la soumission liée (`/api/panel-layouts/[id]/send-enclosure`, confirmation, recalcule
       `amount` / `cost_total`). Une disposition approuvée qu'on modifie redevient brouillon. Backup v3.3.0
     - **Module complet (4 PR).** Restes: photos hors du backup; test réel sur tablette
+    - **Écran « Matériel de la soumission » (2026-11-29):** bouton « Matériel » de l'éditeur
+      (`components/panel/editor/MaterialPrepModal.js`, `/api/panel-layouts/[id]/materials`): toutes les lignes de la
+      soumission dans un tableau (emplacement, ronde, L × H × P, dégagement, « Tout cocher », filtre « À classer »),
+      un seul « Enregistrer », pièces prêtes déposées dans la zone « à placer » (`syncFromMaterials()` de
+      `PanelEditor.js` v1.3.0). **Règle:** cet écran écrit les mêmes fiches `panel_specs` que l'Inventaire; il ne
+      modifie jamais une pièce déjà placée sur le plan. Aucune migration
     - **Flux voulu par Martin (2026-11-25):** monter les pièces d'une soumission sur une page blanche, les
       disposer, PUIS choisir le boîtier. Un boîtier ne s'attribue jamais à une pièce: le type « boîtier » d'une
       fiche veut dire « ce produit EST un boîtier »

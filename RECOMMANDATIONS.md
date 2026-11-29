@@ -2914,6 +2914,28 @@ Pas de création depuis un BT (décision Martin, 2026-11-26): une disposition pa
 **Le module Panneau virtuel est complet (4 PR).** Restes connus: photos hors du backup quotidien; création
 depuis un BT écartée (décision Martin); test réel sur tablette à faire.
 
+#### ~~Écran « Matériel de la soumission » dans l'éditeur~~ ✅ COMPLETE (2026-11-29)
+**Besoin (Martin):** soumission 2512-003 → 56 lignes, 3 pièces à placer, 46 ignorées. Classer chaque produit et
+saisir ses mesures demandait des allers-retours dans l'Inventaire (long, risque d'en oublier).
+
+**Implementation completee (2026-11-29):**
+- `components/panel/editor/MaterialPrepModal.js` (nouveau) — toutes les lignes de la soumission dans un tableau:
+  emplacement (rail DIN, fond vissé, porte, paroi, terrain, accessoire, « pas dans le panneau »), ronde,
+  L ou Ø × H × P, dégagement; cases à cocher + « Tout cocher » → même emplacement pour plusieurs lignes; filtres
+  « À classer » / « Dimensions manquantes » / « Prêtes » / « Toutes » + recherche; Entrée = même champ de la ligne
+  suivante; « Détails » = fiche complète; un seul « Enregistrer »
+- `app/api/panel-layouts/[id]/materials/route.js` (nouveau) — GET (lignes de la soumission + fiches),
+  POST (plusieurs fiches en une requête, puis résumé de l'import recalculé; une fiche refusée n'arrête pas les autres)
+- `lib/services/panel-layouts.js` v1.4.0 — `linesFromSubmission()`, `refreshImportReport()`
+- `components/panel/editor/PanelEditor.js` v1.3.0 — bouton « Matériel », `syncFromMaterials()`: les pièces prêtes
+  qui manquent sont déposées dans la zone « à placer » (une seule étape d'annulation); les pièces « à placer »
+  d'un produit modifié sont refaites aux nouvelles mesures; une pièce déjà placée n'est jamais touchée
+- `components/panel/editor/EditorSidePanel.js` v1.3.0 — bouton « Matériel de la soumission » (onglets « À placer »
+  et « Hors fond »); l'éditeur ouvre sur « À placer » tant que rien n'est placé
+- `app/api/panel-layouts/route.js` v1.0.1
+- Les fiches écrites sont celles de l'Inventaire (onglet « Panneau »): à faire une seule fois par produit.
+  Aucune migration
+
 ### 2026-11-27 - ~~BT/BL: ajuster le coûtant et le vendant sur place (fenêtre « Ajuster stock / prix »)~~ ✅ COMPLETE (2026-11-27)
 **Besoin (Martin):** corriger les prix au moment de faire le BT/BL, pour ne pas l'oublier à la facture.
 
