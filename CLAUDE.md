@@ -1310,6 +1310,8 @@ CRON_SECRET                   # Auth pour cron jobs
       un seul « Enregistrer », pièces prêtes déposées dans la zone « à placer » (`syncFromMaterials()` de
       `PanelEditor.js` v1.3.0). **Règle:** cet écran écrit les mêmes fiches `panel_specs` que l'Inventaire; il ne
       modifie jamais une pièce déjà placée sur le plan. Aucune migration
+      Le boîtier déjà dans la soumission est offert en haut de l'onglet « Boîtier » (« Utiliser ce boîtier »,
+      `EditorSidePanel.js` v1.4.0)
     - **Flux voulu par Martin (2026-11-25):** monter les pièces d'une soumission sur une page blanche, les
       disposer, PUIS choisir le boîtier. Un boîtier ne s'attribue jamais à une pièce: le type « boîtier » d'une
       fiche veut dire « ce produit EST un boîtier »

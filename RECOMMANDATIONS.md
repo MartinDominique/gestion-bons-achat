@@ -2935,6 +2935,8 @@ saisir ses mesures demandait des allers-retours dans l'Inventaire (long, risque 
 - `app/api/panel-layouts/route.js` v1.0.1
 - Les fiches écrites sont celles de l'Inventaire (onglet « Panneau »): à faire une seule fois par produit.
   Aucune migration
+- `EditorSidePanel.js` v1.4.0 — onglet « Boîtier »: le **boîtier de la soumission** est affiché en haut avec
+  « Utiliser ce boîtier » (fond du plan = fond du boîtier), sans attendre que des pièces soient placées
 
 ### 2026-11-27 - ~~BT/BL: ajuster le coûtant et le vendant sur place (fenêtre « Ajuster stock / prix »)~~ ✅ COMPLETE (2026-11-27)
 **Besoin (Martin):** corriger les prix au moment de faire le BT/BL, pour ne pas l'oublier à la facture.
