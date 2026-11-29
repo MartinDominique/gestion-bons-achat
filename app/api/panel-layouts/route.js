@@ -11,15 +11,16 @@
  *                manquantes, ignorées)
  *              - GET ?mode=submissions&search=                 → soumissions à proposer (N°, client, description)
  *              Passe par supabaseAdmin (même modèle que panel_specs).
- * @version 1.0.0
- * @date 2026-11-25
+ * @version 1.0.1
+ * @date 2026-11-29
  * @changelog
+ *   1.0.1 - Lecture des lignes de la soumission via linesFromSubmission() (partagé avec l'écran « Matériel »)
  *   1.0.0 - Version initiale (Panneau virtuel PR 2)
  */
 
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '../../../lib/supabaseAdmin';
-import { LAYOUT_LIST_COLS, sanitizeLayoutFields, sanitizeItems, buildItemsFromLines } from '../../../lib/services/panel-layouts';
+import { LAYOUT_LIST_COLS, sanitizeLayoutFields, sanitizeItems, buildItemsFromLines, linesFromSubmission } from '../../../lib/services/panel-layouts';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -78,11 +79,7 @@ export async function POST(request) {
         .from('submissions').select('id, submission_number, client_name, description, items').eq('id', subId).maybeSingle();
       if (subErr) throw subErr;
       if (!sub) return fail('Soumission introuvable', 404);
-      const lines = (Array.isArray(sub.items) ? sub.items : []).map((it) => ({
-        code: it?.product_id ? String(it.product_id).trim() : '',
-        description: it?.description || '',
-        quantity: it?.quantity,
-      }));
+      const lines = linesFromSubmission(sub);
       const plateWidth = 600;
       const { items, report } = await buildItemsFromLines(lines, plateWidth);
       row = {

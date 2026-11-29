@@ -13,9 +13,11 @@
  *                (dimensions manquantes → compléter la fiche puis ajouter; hors fond; ignorées)
  *              - « Boîtier »: réglages, fond requis, profondeur, chaleur, ventilation
  *                (estimation, formule affichée), boîtiers suggérés et « Choisir ce boîtier »
- * @version 1.2.0
- * @date 2026-11-26
+ * @version 1.3.0
+ * @date 2026-11-29
  * @changelog
+ *   1.3.0 - Bouton « Matériel de la soumission » (onglets « À placer » et « Hors fond »): classer toutes les
+ *           lignes et saisir leurs dimensions dans un seul tableau, sans passer par l'Inventaire
  *   1.2.0 - Forme d'une pièce (rectangulaire / ronde) dans l'onglet « Pièce »; rond = un seul champ Diamètre
  *   1.1.0 - Onglet « Hors fond » (porte / paroi / terrain / accessoire / ignoré, « Mettre sur la porte »);
  *           pièces de porte dans l'onglet « Pièce » (profondeur arrière) et la bibliothèque; orientation du
@@ -23,7 +25,7 @@
  *   1.0.0 - Version initiale (Panneau virtuel PR 2)
  */
 import React, { useState, useMemo } from 'react';
-import { Plus, Trash2, Copy, RotateCw, Search, X, FileText, AlertTriangle, Download } from 'lucide-react';
+import { ClipboardList, Plus, Trash2, Copy, RotateCw, Search, X, FileText, AlertTriangle, Download } from 'lucide-react';
 import PanelSpecPanel, { LengthInput, NumberInput } from '../PanelSpecPanel';
 import { bodyWidthOf, isPiece, ventilation, describeDeficits, hingeEdge, doorOpeningText, isLaidDown } from '../../../lib/panel/layout';
 import { isSpecPlaceable, isDoorSpec } from '../../../lib/panel/items';
@@ -362,14 +364,37 @@ function LibraryTab({ library, unit, view, onAddFromSpec, onOpenSpec }) {
   );
 }
 
+/** Ouvre l'écran « Matériel de la soumission » (toutes les lignes dans un seul tableau). */
+function MaterialsButton({ layout, onOpenMaterials }) {
+  if (!onOpenMaterials) return null;
+  const rep = layout.import_report;
+  const todo = (rep?.ignored?.length || 0) + (rep?.missing?.length || 0);
+  return (
+    <div className="mb-3">
+      <button
+        type="button" onClick={onOpenMaterials}
+        className="w-full min-h-[44px] px-3 inline-flex items-center justify-center gap-2 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold"
+      >
+        <ClipboardList className="w-5 h-5" /> Matériel de la soumission
+      </button>
+      <p className="mt-1 text-[11px] text-gray-500 dark:text-gray-400">
+        {todo > 0
+          ? `${todo} ligne${todo > 1 ? 's' : ''} à classer ou à compléter: emplacement et dimensions de toutes les lignes, dans un seul tableau.`
+          : 'Emplacement et dimensions de toutes les lignes de la soumission, dans un seul tableau.'}
+      </p>
+    </div>
+  );
+}
+
 // ---------- Onglet À placer ----------
-function PendingTab({ items, pendingIds, layout, library, view, onSelect, onAddManyFromSpec, onOpenSpec, unit }) {
+function PendingTab({ items, pendingIds, layout, library, view, onSelect, onAddManyFromSpec, onOpenSpec, onOpenMaterials, unit }) {
   const doorView = view === 'door';
   const pending = items.filter((i) => pendingIds.includes(i.id) && (i.zone === 'door') === doorView);
   const rep = layout.import_report;
   const present = new Set(items.map((i) => i.product_id).filter(Boolean));
   return (
     <div>
+      <MaterialsButton layout={layout} onOpenMaterials={onOpenMaterials} />
       <p className="text-xs text-gray-500 dark:text-gray-400">
         {doorView
           ? 'Les pièces à droite de la porte attendent d\'être placées. Glissez-les sur la porte.'
@@ -448,7 +473,7 @@ const OFF_GROUPS = [
   ['accessory', 'Accessoire (dans une autre pièce)'],
 ];
 
-function OffPlateTab({ items, layout, library, door, doorReport, doorPendingIds, unit, view, onSetView, onSelect, onAddManyFromSpec, onOpenSpec }) {
+function OffPlateTab({ items, layout, library, door, doorReport, doorPendingIds, unit, view, onSetView, onSelect, onAddManyFromSpec, onOpenSpec, onOpenMaterials }) {
   const [showIgnored, setShowIgnored] = useState(false);
   const rep = layout.import_report;
   const doorItems = items.filter((i) => i.zone === 'door');
@@ -462,6 +487,7 @@ function OffPlateTab({ items, layout, library, door, doorReport, doorPendingIds,
   );
   return (
     <div>
+      <MaterialsButton layout={layout} onOpenMaterials={onOpenMaterials} />
       <div className={H} style={{ marginTop: 0 }}>Porte</div>
       <div className="text-sm">
         {doorItems.length} pièce{doorItems.length > 1 ? 's' : ''} de porte
@@ -724,7 +750,8 @@ function ResultTab({ layout, result, unit, plate, enclosure, installed, onSettin
 
 export default function EditorSidePanel(props) {
   const { selectedIds, pendingIds, onLibraryChanged, userId } = props;
-  const [tab, setTab] = useState('piece');
+  // Disposition tirée d'une soumission dont rien n'est encore placé: on ouvre sur « À placer »
+  const [tab, setTab] = useState(() => (props.onOpenMaterials && props.items.length === pendingIds.length ? 'pending' : 'piece'));
   const [specModal, setSpecModal] = useState(null); // { code, description }
   const [specDirty, setSpecDirty] = useState(false);
   const [savingSpec, setSavingSpec] = useState(false);

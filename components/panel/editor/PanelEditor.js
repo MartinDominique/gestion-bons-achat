@@ -13,9 +13,12 @@
  *                dans les conflits ni dans le calcul du boîtier
  *              - Tous les calculs viennent de lib/panel/layout.ts (module pur, testé)
  *              Desktop d'abord; utilisable au doigt sur tablette (glisser, pincer).
- * @version 1.2.0
- * @date 2026-11-26
+ * @version 1.3.0
+ * @date 2026-11-29
  * @changelog
+ *   1.3.0 - Écran « Matériel de la soumission » (bouton « Matériel »): classer les lignes de la soumission et
+ *           saisir leurs dimensions sans quitter l'éditeur; les pièces prêtes sont déposées dans la zone
+ *           « à placer » en une seule étape (syncFromMaterials)
  *   1.2.0 - Menu « Document »: PDF (plans lettre ou 11 × 17), approuver / brouillon, versions (restaurer),
  *           envoyer le boîtier à la soumission; une disposition approuvée qu'on modifie redevient brouillon (PR 4)
  *   1.1.0 - Vue « Porte » (bascule Fond | Porte): pièces de porte placées à l'échelle devant le fond en
@@ -25,10 +28,11 @@
  */
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Undo2, Redo2, Maximize, Loader2, Check, AlertTriangle, PanelRightClose, PanelRightOpen, MousePointerClick } from 'lucide-react';
+import { ClipboardList, ArrowLeft, Undo2, Redo2, Maximize, Loader2, Check, AlertTriangle, PanelRightClose, PanelRightOpen, MousePointerClick } from 'lucide-react';
 import PanelCanvas from './PanelCanvas';
 import EditorSidePanel from './EditorSidePanel';
 import EditorDocumentMenu from './EditorDocumentMenu';
+import MaterialPrepModal from './MaterialPrepModal';
 import { supabase } from '../../../lib/supabase';
 import { usePanelUnit, UnitToggle } from '../usePanelUnit';
 import {
@@ -36,7 +40,7 @@ import {
   alignItems, distributeItems, itemBox, overlaps, snap,
   doorGeometry, findDoorConflicts, doorRearDepth, enclosureAsInstalled, isLaidDown,
 } from '../../../lib/panel/layout';
-import { itemFromSpec, doorItemFromSpec, newRail, newDuct, newFreePiece, newDoorPiece, newId } from '../../../lib/panel/items';
+import { itemFromSpec, doorItemFromSpec, isSpecPlaceable, isDoorSpec, newRail, newDuct, newFreePiece, newDoorPiece, newId } from '../../../lib/panel/items';
 import { formatLength } from '../../../lib/panel/specs';
 
 const n = (v, fallback = 0) => {
@@ -63,6 +67,7 @@ export default function PanelEditor({ layoutId }) {
   const [, forceHistory] = useState(0);
   const [notice, setNotice] = useState('');
   const [pdfBusy, setPdfBusy] = useState(false);
+  const [prepOpen, setPrepOpen] = useState(false);
 
   const canvasRef = useRef(null);
   const stateRef = useRef({ layout: null, items: [] });
@@ -395,6 +400,71 @@ export default function PanelEditor({ layoutId }) {
     setTimeout(() => canvasRef.current?.fit(), 150);
   }, [change]);
 
+  /**
+   * Après l'écran « Matériel de la soumission »: met la zone « à placer » d'accord avec les fiches.
+   * - Les pièces PAS ENCORE PLACÉES des codes modifiés sont refaites (nouvelles mesures);
+   * - les pièces prêtes qui manquent (selon les quantités de la soumission) sont ajoutées,
+   *   à droite du fond ou de la porte;
+   * - une pièce déjà placée sur le plan n'est jamais touchée.
+   * Une seule étape d'annulation. Renvoie { added, removed }.
+   */
+  const syncFromMaterials = useCallback(({ rows, report, changedCodes, addToPlan }) => {
+    const cur = stateRef.current;
+    const pending = pendingIdsRef.current;
+    const rebuild = new Set(changedCodes || []);
+    const kept = cur.items.filter((i) => !(i.kind === 'component' && i.product_id && rebuild.has(i.product_id) && pending.has(i.id)));
+    const removedItems = cur.items.length - kept.length;
+    const have = {};
+    kept.forEach((i) => {
+      if (i.kind !== 'component' || !i.product_id) return;
+      const key = `${i.zone === 'door' ? 'd' : 'p'}:${i.product_id}`;
+      have[key] = (have[key] || 0) + 1;
+    });
+    const strip = (isDoor) => {
+      const left = (isDoor ? doorRef.current.w : n(cur.layout.plate_width_mm, 600)) + 40;
+      const top = kept
+        .filter((i) => (i.zone === 'door') === isDoor && pending.has(i.id) && i.x >= left - 40)
+        .reduce((max, i) => Math.max(max, itemBox(i).y + itemBox(i).h + 20), 0);
+      return { left, x: left, y: top, rowH: 0 };
+    };
+    const strips = { p: strip(false), d: strip(true) };
+    const put = (key, item) => {
+      const st = strips[key];
+      if (st.x > st.left && st.x + item.w > st.left + 900) { st.x = st.left; st.y += st.rowH + 20; st.rowH = 0; }
+      const at = { ...item, x: st.x, y: st.y };
+      st.x += item.w + 15;
+      st.rowH = Math.max(st.rowH, item.h);
+      return at;
+    };
+    const added = [];
+    (rows || []).forEach((row) => {
+      const spec = row.spec;
+      if (!row.code || !spec) return;
+      if (!addToPlan && !rebuild.has(row.code)) return;
+      const door = isDoorSpec(spec);
+      if (!door && !isSpecPlaceable(spec)) return;
+      const key = door ? 'd' : 'p';
+      const want = !door && spec.is_repeated ? 1 : Math.min(row.quantity, 60);
+      // Sans « déposer les pièces prêtes »: on ne refait que ce qu'on vient de retirer
+      const missing = want - (have[`${key}:${row.code}`] || 0);
+      for (let k = 0; k < missing; k++) {
+        const item = door
+          ? doorItemFromSpec(spec, { description: row.description })
+          : itemFromSpec(spec, { description: row.description, quantity: row.quantity });
+        added.push(put(key, item));
+      }
+    });
+    if (removedItems > 0 || added.length > 0) {
+      change({ items: [...kept, ...added] });
+      setSelectedIds(added.filter((a) => (a.zone === 'door') === (viewRef.current === 'door')).map((a) => a.id));
+      setTimeout(() => canvasRef.current?.fit(), 150);
+    }
+    if (report) setLayout((l) => (l ? { ...l, import_report: report } : l));
+    // Net: une pièce refaite avec ses nouvelles mesures ne compte ni comme ajoutée ni comme retirée
+    const net = added.length - removedItems;
+    return { added: Math.max(0, net), removed: Math.max(0, -net), refreshed: Math.min(added.length, removedItems) };
+  }, [change]);
+
   const addBasic = useCallback((type) => {
     const p = dropPoint();
     if (type === 'rail') addItem(newRail(p.x - 150, p.y));
@@ -576,9 +646,9 @@ export default function PanelEditor({ layoutId }) {
         <input
           type="text" value={layout.name || ''} onChange={(e) => setSetting({ name: e.target.value }, 'name')}
           aria-label="Nom de la disposition" autoCorrect="on" autoCapitalize="sentences" spellCheck
-          className="flex-1 min-w-0 max-w-md min-h-[44px] px-3 rounded-lg border border-transparent hover:border-gray-300 dark:hover:border-gray-600 focus:border-teal-500 bg-transparent font-semibold text-sm"
+          className="flex-1 min-w-[7rem] max-w-md min-h-[44px] px-3 rounded-lg border border-transparent hover:border-gray-300 dark:hover:border-gray-600 focus:border-teal-500 bg-transparent font-semibold text-sm"
         />
-        <div className="hidden lg:block text-xs text-gray-500 dark:text-gray-400 truncate">
+        <div className="hidden xl:block text-xs text-gray-500 dark:text-gray-400 truncate">
           {[layout.project_code, layout.client_name, layout.submission_number && `Soum. ${layout.submission_number}`].filter(Boolean).join(' · ')}
         </div>
         <div className="flex-1" />
@@ -602,6 +672,15 @@ export default function PanelEditor({ layoutId }) {
         >
           <MousePointerClick className="w-5 h-5" />
         </button>
+        {layout.submission_id && (
+          <button
+            type="button" onClick={() => setPrepOpen(true)}
+            title="Matériel de la soumission: classer les lignes et saisir leurs dimensions"
+            className="min-h-[44px] px-3 inline-flex items-center justify-center gap-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-sm font-medium"
+          >
+            <ClipboardList className="w-5 h-5" /><span className="hidden xl:inline">Matériel</span>
+          </button>
+        )}
         <UnitToggle unit={unit} onChange={setUnit} />
         <EditorDocumentMenu
           layout={layout} layoutId={layoutId} userId={userId} pdfBusy={pdfBusy}
@@ -724,10 +803,21 @@ export default function PanelEditor({ layoutId }) {
               onFitPlate={fitPlateToItems}
               onChooseEnclosure={chooseEnclosure}
               onLibraryChanged={loadLibrary}
+              onOpenMaterials={layout.submission_id ? () => setPrepOpen(true) : null}
             />
           </div>
         )}
       </div>
+
+      {prepOpen && (
+        <MaterialPrepModal
+          layoutId={layoutId} layout={layout} items={items} pendingIds={pendingIds}
+          unit={unit} onUnitChange={setUnit} userId={userId}
+          onClose={() => setPrepOpen(false)}
+          onApplied={syncFromMaterials}
+          onLibraryChanged={loadLibrary}
+        />
+      )}
     </div>
   );
 }
