@@ -1376,6 +1376,9 @@ CRON_SECRET                   # Auth pour cron jobs
     - **Règle:** la suppression en lot ne touche que les produits **jamais utilisés** (stock 0, aucun mouvement,
       absents de tous les documents). Un produit qui a servi se supprime un à la fois depuis sa fiche. Toute fiche
       supprimée en lot est copiée dans `deleted_products` avant d'être retirée
+    - **Amélioration (2026-11-29):** barre de classement en lot `sticky` sous la navigation (`InventoryManager.js`
+      v3.24.1). **Règle:** le conteneur de `ClientSplitViewWrapper.js` (v2.1.1) est en `overflow-x-clip` quand le
+      panneau est fermé; ne pas le remettre en `overflow-hidden`, sinon plus aucun `sticky` ne colle dans les pages
 
 ### À faire (priorité utilisateur)
 6. **Statut soumissions** - Import partiel + changement auto "Acceptée" + ref croisée BA
