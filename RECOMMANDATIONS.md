@@ -2981,6 +2981,16 @@ un seul relevé combiné, sous un seul nom.
 - [ ] Plus tard, après validation: supprimer `non_inventory_items` (et la retirer du backup)
 - [ ] Étapes suivantes: composant unique « Nouveau produit », catégories à 2 niveaux + marque, ménage Acomba
 
+### 2026-11-29 - ~~Catégorie « Composantes électroniques »~~ ✅ COMPLETE (2026-11-29)
+Demande de Martin: les pièces d'électronique (Newark, Allied, Digi-Key) n'avaient pas de catégorie.
+
+**Implementation completee (2026-11-29):**
+- `supabase/migrations/20261129_add_electronics_category.sql` — catégorie de niveau 1 + 3 sous-catégories (passives,
+  semi-conducteurs, circuits imprimés et divers); 55 produits « à classer » classés (32 passives, 23 semi-conducteurs).
+  Appliquée. Aucun produit déjà classé n'a bougé
+- `lib/catalog/taxonomy.js` v1.1.0, `lib/catalog/rules.js` v1.1.0 (règles en dernier: un relais « avec diode », une
+  résistance de freinage, un condensateur de moteur gardent leur catégorie), `classify.test.js` (2 tests)
+
 ### 2026-11-28 - ~~Catalogue produits: catégories à 2 niveaux + marques~~ ✅ COMPLETE (2026-11-28)
 Étape 2 du chantier « Catalogue produits ». Catégories, table de marques et préfixes validés par Martin (2026-11-28).
 

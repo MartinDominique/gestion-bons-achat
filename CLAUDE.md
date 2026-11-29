@@ -1352,7 +1352,7 @@ CRON_SECRET                   # Auth pour cron jobs
     - **Reste:** exécuter la migration juste avant de fusionner la PR; plus tard, supprimer `non_inventory_items`
 
 48. ~~**Catalogue produits: catégories à 2 niveaux + marques**~~ - ✅ COMPLÉTÉ (2026-11-28)
-    - Tables `product_categories` (21 + 98) et `manufacturers` (46, avec `aliases`); `products.category_id`,
+    - Tables `product_categories` (21 + 98 au départ) et `manufacturers` (46, avec `aliases`); `products.category_id`,
       `manufacturer_id`, `category_status` ('auto' | 'a_valider' | 'manuel'), `category_suggestion_id`,
       `category_alt_id`. Migrations `20261128b` et `20261128c`, **appliquées**. `product_group` = ancien groupe, intact
     - Classement initial: 5 602 classés, 1 573 à classer, 1 394 avec marque
@@ -1366,6 +1366,11 @@ CRON_SECRET                   # Auth pour cron jobs
       suppriment depuis l'interface (décision Martin). Un produit classé à la main (`manuel`) n'est jamais reclassé
       par les règles. Dans PostgreSQL, ne jamais mettre des dizaines d'expressions régulières dans un CASE par ligne
       (cache de 32 expressions): une expression à la fois sur toute la table (voir `scripts/catalog-sql.mjs`)
+    - **Ajout (2026-11-29):** catégorie « Composantes électroniques » (passives, semi-conducteurs, circuits imprimés
+      et divers) pour les pièces Newark / Allied / Digi-Key: 22 + 101 catégories. Migration
+      `20261129_add_electronics_category.sql`, **appliquée** (55 produits « à classer » classés). `taxonomy.js` et
+      `rules.js` v1.1.0. **Règle:** une nouvelle catégorie s'ajoute par migration + `lib/catalog/taxonomy.js`
+      (jamais depuis l'interface), et ses règles vont à la FIN de `KEYWORD_RULES` pour ne rien reclasser
     - **Reste:** classer les « à classer »; composant unique « Nouveau produit » (BT/BL, Soumissions, AF); gestion
       des marques; ménage Acomba
 
