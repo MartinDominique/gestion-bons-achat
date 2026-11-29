@@ -13,9 +13,11 @@
  *                (dimensions manquantes → compléter la fiche puis ajouter; hors fond; ignorées)
  *              - « Boîtier »: réglages, fond requis, profondeur, chaleur, ventilation
  *                (estimation, formule affichée), boîtiers suggérés et « Choisir ce boîtier »
- * @version 1.3.0
+ * @version 1.4.0
  * @date 2026-11-29
  * @changelog
+ *   1.4.0 - Onglet « Boîtier »: le boîtier de la soumission est affiché en haut, avec « Utiliser ce boîtier »
+ *           (fond du plan = fond du boîtier), sans attendre que des pièces soient placées
  *   1.3.0 - Bouton « Matériel de la soumission » (onglets « À placer » et « Hors fond »): classer toutes les
  *           lignes et saisir leurs dimensions dans un seul tableau, sans passer par l'Inventaire
  *   1.2.0 - Forme d'une pièce (rectangulaire / ronde) dans l'onglet « Pièce »; rond = un seul champ Diamètre
@@ -613,14 +615,60 @@ function EnclosurePictogram({ w, h, edge }) {
 }
 
 // ---------- Onglet Boîtier & résultat ----------
-function ResultTab({ layout, result, unit, plate, enclosure, installed, onSetting, onFitPlate, onChooseEnclosure, onOpenSpec, onSetOrientation, onClearEnclosure }) {
+function ResultTab({ layout, library, result, unit, plate, enclosure, installed, onSetting, onFitPlate, onChooseEnclosure, onOpenSpec, onSetOrientation, onClearEnclosure }) {
   if (!result) return null;
   const { need, depth, heat, suggestions } = result;
   const vent = ventilation(heat.watts, Number(layout.delta_t) || 0);
   const both = (mm) => `${formatLength(mm, 'mm')} (${formatLength(mm, 'in')})`;
   const nearest = suggestions.rejected[0];
+  // Boîtier(s) déjà dans la soumission: offerts d'emblée, sans attendre le calcul
+  const quoted = (layout.import_report?.enclosures || [])
+    .map((e) => ({ line: e, spec: library.find((s) => s.kind === 'enclosure' && s.product_code === e.code) }))
+    .filter((q, k, all) => all.findIndex((o) => o.line.code === q.line.code) === k);
   return (
     <div>
+      {quoted.length > 0 && (
+        <div className="mb-4 p-3 rounded-lg border border-teal-300 dark:border-teal-800 bg-teal-50 dark:bg-teal-950/40">
+          <div className="text-xs font-semibold uppercase tracking-wide text-teal-800 dark:text-teal-300 mb-2">Boîtier de la soumission</div>
+          {quoted.map(({ line, spec }) => {
+            const bw = Number(spec?.backplate_width_mm) || 0;
+            const bh = Number(spec?.backplate_height_mm) || 0;
+            const retained = layout.enclosure_code === line.code;
+            const fits = suggestions.fits.find((f) => f.enclosure.product_code === line.code);
+            return (
+              <div key={line.code} className="mb-2 last:mb-0">
+                <div className="font-mono text-sm font-semibold">{line.code}</div>
+                <div className="text-xs text-gray-700 dark:text-gray-300">{line.description}</div>
+                {bw > 0 && bh > 0 && (
+                  <div className="text-xs text-gray-600 dark:text-gray-300">
+                    Fond de panneau: {formatLength(bw, unit)} × {formatLength(bh, unit)}
+                    {spec.usable_depth_mm ? ` · profondeur utile ${formatLength(Number(spec.usable_depth_mm), unit)}` : ''}
+                  </div>
+                )}
+                {need && !retained && bw > 0 && (
+                  <div className="text-xs mt-1" style={fits ? undefined : { color: '#c8371e' }}>
+                    {fits ? 'Convient aux pièces placées.' : 'Trop petit pour les pièces déjà placées (voir plus bas).'}
+                  </div>
+                )}
+                {retained ? (
+                  <div className="mt-1 text-xs font-medium text-green-700 dark:text-green-400">Boîtier retenu: le fond du plan est celui de ce boîtier.</div>
+                ) : bw > 0 && bh > 0 ? (
+                  <button
+                    type="button" className={`${BTN} w-full mt-2 bg-white dark:bg-gray-900`}
+                    onClick={() => onChooseEnclosure(fits || { enclosure: spec, plate: { w: bw, h: bh }, orientation: 'portrait' })}
+                  >
+                    Utiliser ce boîtier
+                  </button>
+                ) : (
+                  <button type="button" className={`${BTN} w-full mt-2 bg-white dark:bg-gray-900`} onClick={() => onOpenSpec(line.code, line.description)}>
+                    Compléter la fiche du boîtier
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
       <div className={H} style={{ marginTop: 0 }}>Résultat</div>
       {!need ? (
         <p className="text-sm text-gray-600 dark:text-gray-300">Placez au moins une pièce sur le fond pour calculer le boîtier.</p>
