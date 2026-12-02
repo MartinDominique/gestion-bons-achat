@@ -17,6 +17,7 @@ import {
   doorGeometry, findDoorConflicts, doorRearDepth, enclosureAsInstalled, hingeEdge, isLaidDown,
   type LayoutItem, type EnclosureSpec,
 } from './layout';
+import { keepOnPlate, doorSeam, seamOnPlate } from './layout';
 import { PGF2701_ITEMS, PGF2701_PLATE } from './pgf2701.fixture';
 import { MM_PER_INCH, parseDimensionsFromDescription, missingDimensions, toMm, fromMm } from './specs';
 
@@ -283,5 +284,43 @@ describe('orientation du boîtier', () => {
     expect(hingeEdge('side_left', 'right')).toBe('top');
     expect(hingeEdge('side_right', 'left')).toBe('top');
     expect(hingeEdge('side_right', 'right')).toBe('bottom');
+  });
+});
+
+describe('changement de fond', () => {
+  const bb = (x0: number, y0: number, x1: number, y1: number) => ({ x0, y0, x1, y1, w: x1 - x0, h: y1 - y0 });
+
+  it('la disposition qui tient déjà ne bouge pas', () => {
+    expect(keepOnPlate(bb(20, 20, 500, 400), { w: 600, h: 500 })).toEqual({ dx: 0, dy: 0 });
+  });
+  it('fond plus petit mais suffisant: on glisse le bloc juste assez', () => {
+    expect(keepOnPlate(bb(200, 100, 700, 450), { w: 600, h: 400 })).toEqual({ dx: -100, dy: -50 });
+  });
+  it('fond trop petit: le bloc est calé en haut à gauche', () => {
+    expect(keepOnPlate(bb(50, 30, 900, 300), { w: 600, h: 400 })).toEqual({ dx: -50, dy: 0 });
+  });
+  it('bloc qui dépassait à gauche: ramené sur le fond', () => {
+    expect(keepOnPlate(bb(-40, 0, 300, 200), { w: 600, h: 400 })).toEqual({ dx: 40, dy: 0 });
+  });
+});
+
+describe('deux portes', () => {
+  const door = doorGeometry({ w: 800, h: 500 }, { w: 900, h: 600 });
+  const piece = (x: number): LayoutItem => ({ id: `d${x}`, kind: 'free', product_id: null, label: `B${x}`, x, y: 100, w: 30, h: 30, d: null, rot: 0, zone: 'door', rear: 0 } as LayoutItem);
+
+  it('une seule porte: aucune séparation', () => {
+    expect(doorSeam(door, 1, 'portrait')).toBeNull();
+    expect(doorSeam(door, null, 'portrait')).toBeNull();
+  });
+  it('debout: séparation verticale au centre; couché: horizontale', () => {
+    expect(doorSeam(door, 2, 'portrait')).toEqual({ vertical: true, pos: 450 });
+    expect(doorSeam(door, 2, 'side_left')).toEqual({ vertical: false, pos: 300 });
+    expect(seamOnPlate(doorSeam(door, 2, 'portrait'), door)).toEqual({ vertical: true, pos: 400 });
+  });
+  it('pièce à cheval sur la séparation = conflit; juste à côté = correct', () => {
+    const seam = doorSeam(door, 2, 'portrait');
+    expect(findDoorConflicts([piece(440)], [], door, null, seam).messages).toHaveLength(1);
+    expect(findDoorConflicts([piece(450)], [], door, null, seam).messages).toHaveLength(0);
+    expect(findDoorConflicts([piece(440)], [], door, null, null).messages).toHaveLength(0);
   });
 });

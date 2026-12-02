@@ -13,9 +13,10 @@
  *                (dimensions manquantes → compléter la fiche puis ajouter; hors fond; ignorées)
  *              - « Boîtier »: réglages, fond requis, profondeur, chaleur, ventilation
  *                (estimation, formule affichée), boîtiers suggérés et « Choisir ce boîtier »
- * @version 1.4.0
- * @date 2026-11-29
+ * @version 1.5.0
+ * @date 2026-12-02
  * @changelog
+ *   1.5.0 - Onglet « Boîtier »: case « Boîtier à 2 portes » (pictogramme à 2 portes, charnières des deux côtés)
  *   1.4.0 - Onglet « Boîtier »: le boîtier de la soumission est affiché en haut, avec « Utiliser ce boîtier »
  *           (fond du plan = fond du boîtier), sans attendre que des pièces soient placées
  *   1.3.0 - Bouton « Matériel de la soumission » (onglets « À placer » et « Hors fond »): classer toutes les
@@ -29,7 +30,7 @@
 import React, { useState, useMemo } from 'react';
 import { ClipboardList, Plus, Trash2, Copy, RotateCw, Search, X, FileText, AlertTriangle, Download } from 'lucide-react';
 import PanelSpecPanel, { LengthInput, NumberInput } from '../PanelSpecPanel';
-import { bodyWidthOf, isPiece, ventilation, describeDeficits, hingeEdge, doorOpeningText, isLaidDown } from '../../../lib/panel/layout';
+import { bodyWidthOf, isPiece, ventilation, describeDeficits, hingeEdge, doorOpeningText, isLaidDown, twoDoorText } from '../../../lib/panel/layout';
 import { isSpecPlaceable, isDoorSpec } from '../../../lib/panel/items';
 import { formatLength, PANEL_MOUNTINGS, PANEL_CATEGORIES, PANEL_SOURCES, labelOf, ON_BACKPLATE_MOUNTINGS } from '../../../lib/panel/specs';
 
@@ -587,7 +588,7 @@ function OffPlateTab({ items, layout, library, door, doorReport, doorPendingIds,
 }
 
 /** Pictogramme du boîtier tel qu'installé: contour, porte, bord de la charnière et sens d'ouverture. */
-function EnclosurePictogram({ w, h, edge }) {
+function EnclosurePictogram({ w, h, edge, twoDoors = null }) {
   const S = 96;
   const k = Math.min(S / w, S / h);
   const bw = w * k; const bh = h * k;
@@ -602,6 +603,34 @@ function EnclosurePictogram({ w, h, edge }) {
     top: [x + bw / 2, y + bh - 7], bottom: [x + bw / 2, y + 7],
   }[edge];
   const arrow = { left: '←', right: '→', top: '↑', bottom: '↓' }[edge];
+  if (twoDoors) {
+    // 2 portes: charnières sur les deux bords opposés, séparation et poignées au centre
+    const v = twoDoors === 'vertical';
+    const cx = x + bw / 2; const cy = y + bh / 2;
+    return (
+      <svg viewBox="0 0 140 116" className="w-[140px] h-[116px] flex-shrink-0" role="img" aria-label="Boîtier à deux portes tel qu'installé">
+        <rect x={x} y={y} width={bw} height={bh} rx="2" className="fill-gray-200 dark:fill-gray-600 stroke-gray-700 dark:stroke-gray-300" strokeWidth="1.5" />
+        {v ? (
+          <>
+            <line x1={x} y1={y} x2={x} y2={y + bh} stroke="#0d9488" strokeWidth="5" strokeLinecap="round" />
+            <line x1={x + bw} y1={y} x2={x + bw} y2={y + bh} stroke="#0d9488" strokeWidth="5" strokeLinecap="round" />
+            <line x1={cx} y1={y} x2={cx} y2={y + bh} className="stroke-gray-700 dark:stroke-gray-200" strokeWidth="1.5" />
+            <circle cx={cx - 6} cy={cy} r="2.5" className="fill-gray-700 dark:fill-gray-200" />
+            <circle cx={cx + 6} cy={cy} r="2.5" className="fill-gray-700 dark:fill-gray-200" />
+          </>
+        ) : (
+          <>
+            <line x1={x} y1={y} x2={x + bw} y2={y} stroke="#0d9488" strokeWidth="5" strokeLinecap="round" />
+            <line x1={x} y1={y + bh} x2={x + bw} y2={y + bh} stroke="#0d9488" strokeWidth="5" strokeLinecap="round" />
+            <line x1={x} y1={cy} x2={x + bw} y2={cy} className="stroke-gray-700 dark:stroke-gray-200" strokeWidth="1.5" />
+            <circle cx={cx} cy={cy - 6} r="2.5" className="fill-gray-700 dark:fill-gray-200" />
+            <circle cx={cx} cy={cy + 6} r="2.5" className="fill-gray-700 dark:fill-gray-200" />
+          </>
+        )}
+        <text x="70" y="9" textAnchor="middle" fontSize="8" className="fill-gray-500 dark:fill-gray-400">HAUT</text>
+      </svg>
+    );
+  }
   return (
     <svg viewBox="0 0 140 116" className="w-[140px] h-[116px] flex-shrink-0" role="img" aria-label="Boîtier tel qu'installé">
       <rect x={x} y={y} width={bw} height={bh} rx="2" className="fill-gray-200 dark:fill-gray-600 stroke-gray-700 dark:stroke-gray-300" strokeWidth="1.5" />
@@ -621,6 +650,8 @@ function ResultTab({ layout, library, result, unit, plate, enclosure, installed,
   const vent = ventilation(heat.watts, Number(layout.delta_t) || 0);
   const both = (mm) => `${formatLength(mm, 'mm')} (${formatLength(mm, 'in')})`;
   const nearest = suggestions.rejected[0];
+  const twoDoors = Number(layout.door_count) === 2;
+  const seamVertical = !isLaidDown(layout.orientation);
   // Boîtier(s) déjà dans la soumission: offerts d'emblée, sans attendre le calcul
   const quoted = (layout.import_report?.enclosures || [])
     .map((e) => ({ line: e, spec: library.find((s) => s.kind === 'enclosure' && s.product_code === e.code) }))
@@ -699,6 +730,7 @@ function ResultTab({ layout, library, result, unit, plate, enclosure, installed,
         <EnclosurePictogram
           w={installed ? installed.ext.w : plate.w} h={installed ? installed.ext.h : plate.h}
           edge={hingeEdge(layout.orientation, layout.hinge_side === 'right' ? 'right' : 'left')}
+          twoDoors={twoDoors ? (seamVertical ? 'vertical' : 'horizontal') : null}
         />
         <div className="flex-1 min-w-0 space-y-2">
           <div>
@@ -709,17 +741,28 @@ function ResultTab({ layout, library, result, unit, plate, enclosure, installed,
               <option value="side_right">Couché sur le côté droit</option>
             </select>
           </div>
-          <div>
-            <label className={LABEL}>Charnière (boîtier debout)</label>
-            <select value={layout.hinge_side === 'right' ? 'right' : 'left'} onChange={(e) => onSetting({ hinge_side: e.target.value }, 'hinge')} className={INPUT}>
-              <option value="left">À gauche</option>
-              <option value="right">À droite</option>
-            </select>
-          </div>
+          {!twoDoors && (
+            <div>
+              <label className={LABEL}>Charnière (boîtier debout)</label>
+              <select value={layout.hinge_side === 'right' ? 'right' : 'left'} onChange={(e) => onSetting({ hinge_side: e.target.value }, 'hinge')} className={INPUT}>
+                <option value="left">À gauche</option>
+                <option value="right">À droite</option>
+              </select>
+            </div>
+          )}
         </div>
       </div>
+      <label className="flex items-center gap-3 min-h-[44px] mt-1 text-sm text-gray-900 dark:text-gray-100 cursor-pointer">
+        <input
+          type="checkbox" checked={twoDoors} className="w-5 h-5 accent-teal-600"
+          onChange={(e) => onSetting({ door_count: e.target.checked ? 2 : 1 }, 'doors')}
+        />
+        <span>Boîtier à 2 portes <span className="block text-xs text-gray-500 dark:text-gray-400">La séparation des portes s&apos;affiche sur le fond et sur la porte.</span></span>
+      </label>
       <p className="text-xs text-gray-600 dark:text-gray-300 mt-1">
-        {doorOpeningText(hingeEdge(layout.orientation, layout.hinge_side === 'right' ? 'right' : 'left'))}.
+        {twoDoors
+          ? twoDoorText({ vertical: seamVertical, pos: 0 })
+          : doorOpeningText(hingeEdge(layout.orientation, layout.hinge_side === 'right' ? 'right' : 'left'))}.
         {isLaidDown(layout.orientation) ? ' Le plan reste affiché tel qu\'installé: le haut de l\'écran est le haut réel.' : ''}
       </p>
       {enclosure ? (

@@ -11,15 +11,16 @@
  *                renvoient au tableau; puis plan de la porte s'il y a des pièces de porte
  *              Dessin vectoriel (net à l'impression). Tout le texte est en noir; seul le pied
  *              de page est en gris. Les pièces « à placer » (hors du fond) ne sont pas dessinées.
- * @version 1.0.0
- * @date 2026-11-26
+ * @version 1.1.0
+ * @date 2026-12-02
  * @changelog
+ *   1.1.0 - Boîtier à 2 portes: séparation des portes sur les plans (fond et porte) + mention au résumé
  *   1.0.0 - Version initiale (Panneau virtuel PR 4)
  */
 import { jsPDF } from 'jspdf';
 import 'jspdf-autotable';
 import { drawHeader, drawSectionTitle, loadLogoBase64Client, PAGE, COMPANY } from '../../lib/services/pdf-common';
-import { itemBox, clearanceBox, hasClearance, isPiece, bodyWidthOf, hingeEdge, doorOpeningText, isLaidDown } from '../../lib/panel/layout';
+import { itemBox, clearanceBox, hasClearance, isPiece, bodyWidthOf, hingeEdge, doorOpeningText, isLaidDown, twoDoorText } from '../../lib/panel/layout';
 import { MM_PER_INCH, PANEL_SOURCES, labelOf } from '../../lib/panel/specs';
 
 const BLACK = [0, 0, 0];
@@ -99,7 +100,7 @@ function section(doc, title, y, needed = 24) {
  * frame = { w, h } en mm réels; items = pièces à dessiner (repère du cadre);
  * ghost = { items, x, y, w, h } (fond derrière la porte) ou null.
  */
-function drawPlanPage(doc, { format, title, subtitle, frame, frameName, items, ghost, report, numbers, showClearances }) {
+function drawPlanPage(doc, { format, title, subtitle, frame, frameName, items, ghost, report, numbers, showClearances, seam = null }) {
   doc.addPage(format, 'landscape');
   const pw = doc.internal.pageSize.getWidth();
   const ph = doc.internal.pageSize.getHeight();
@@ -222,6 +223,19 @@ function drawPlanPage(doc, { format, title, subtitle, frame, frameName, items, g
   doc.setTextColor(...BLACK);
   doc.setDrawColor(...BLACK);
 
+  // Boîtier à 2 portes: séparation des portes (trait plein sur la porte, tirets sur le fond)
+  if (seam) {
+    doc.setLineWidth(ghost ? 0.6 : 0.4);
+    if (!ghost) doc.setLineDashPattern([3, 1.5], 0);
+    if (seam.vertical) doc.line(X(seam.pos), Y(0), X(seam.pos), Y(frame.h));
+    else doc.line(X(0), Y(seam.pos), X(frame.w), Y(seam.pos));
+    doc.setLineDashPattern([], 0);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.5);
+    if (seam.vertical) doc.text('Séparation des 2 portes', X(seam.pos) + 1, Y(frame.h) + 3);
+    else doc.text('Séparation des 2 portes', X(frame.w) + 1, Y(seam.pos) + 1);
+  }
+
   // Cotes du cadre
   doc.setLineWidth(0.2);
   doc.setFont('helvetica', 'normal');
@@ -256,7 +270,7 @@ function drawPlanPage(doc, { format, title, subtitle, frame, frameName, items, g
  * @param {'letter'|'tabloid'} p.planFormat - format des pages de plan
  */
 export async function generatePanelLayoutPDF({
-  layout, plateItems, doorItems, pendingCount = 0, plate, door, result, report, doorReport, enclosure, installed, planFormat = 'letter',
+  layout, plateItems, doorItems, pendingCount = 0, plate, door, seam = null, plateSeam = null, result, report, doorReport, enclosure, installed, planFormat = 'letter',
 }) {
   const doc = new jsPDF({ format: 'letter', unit: 'mm' });
   const logo = await getLogo();
@@ -287,7 +301,7 @@ export async function generatePanelLayoutPDF({
     ['Fond requis:', result?.need ? `${dims(result.need.w, result.need.h)} — marge ${mm(Number(layout.margin_mm) || 0)}, réserve ${nf(Number(layout.spare_percent) || 0)} %` : 'aucune pièce placée'],
     ['Boîtier retenu:', enclosure ? `${enclosure.product_code} — ${enclosure.description || ''}` : 'aucun'],
     ['Boîtier tel qu\'installé:', installed ? `ext. ${nf(installed.ext.w)} × ${nf(installed.ext.h)} × ${nf(installed.ext.d)} mm (L × H × P), fond ${nf(installed.plate.w)} × ${nf(installed.plate.h)} mm` : null],
-    ['Installation:', `${isLaidDown(layout.orientation) ? (layout.orientation === 'side_right' ? 'Couché sur le côté droit' : 'Couché sur le côté gauche') : 'Debout (normale)'}. ${doorOpeningText(edge)}.`],
+    ['Installation:', `${isLaidDown(layout.orientation) ? (layout.orientation === 'side_right' ? 'Couché sur le côté droit' : 'Couché sur le côté gauche') : 'Debout (normale)'}. ${seam ? twoDoorText(seam) : doorOpeningText(edge)}.`],
     ['Profondeur requise:', result ? `${both(result.depth)} = pièce la plus profonde + 25 mm + arrière de la porte (${mm(result.doorRear)})` : null],
     ['Profondeur utile du boîtier:', enclosure && Number(enclosure.usable_depth_mm) > 0 ? both(Number(enclosure.usable_depth_mm)) : null],
     ['Chaleur à évacuer:', result ? `${result.heat.incomplete ? 'au moins ' : ''}${nf(result.heat.watts, 0)} W${result.heat.incomplete ? ` (${result.heat.missing} pièce(s) sans valeur de pertes)` : ''}` : null],
@@ -381,7 +395,7 @@ export async function generatePanelLayoutPDF({
     format,
     title: `PLAN DU FOND DE PANNEAU${layout.project_code ? ` — ${layout.project_code}` : ''}`,
     subtitle: `${head} · fond ${dims(plate.w, plate.h)}${enclosure ? ` · boîtier ${enclosure.product_code}` : ''}`,
-    frame: plate, frameName: 'Fond', items: plateItems, ghost: null, report, numbers, showClearances: true,
+    frame: plate, frameName: 'Fond', items: plateItems, ghost: null, report, numbers, showClearances: true, seam: plateSeam,
   });
   if (doorItems.length > 0) {
     const doorNum = new Map(doorItems.map((p) => [p.id, `P${doorNumbers.get(p.id)}`]));
@@ -391,7 +405,7 @@ export async function generatePanelLayoutPDF({
       subtitle: `${head} · porte ${dims(door.w, door.h)}${door.estimated ? ' (estimée: aucun boîtier retenu)' : ''} · vue de face`,
       frame: { w: door.w, h: door.h }, frameName: 'Porte', items: doorItems,
       ghost: { items: plateItems, x: door.plateX, y: door.plateY, w: plate.w, h: plate.h },
-      report: doorReport, numbers: doorNum, showClearances: false,
+      report: doorReport, numbers: doorNum, showClearances: false, seam,
     });
   }
 

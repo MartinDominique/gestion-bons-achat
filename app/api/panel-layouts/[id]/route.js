@@ -7,9 +7,11 @@
  *                         porte `version` et qu'elle ne correspond plus à celle en base
  *                         (disposition modifiée sur un autre appareil) → 409, rien n'est écrit
  *              - DELETE → supprime la disposition (confirmation faite à l'écran)
- * @version 1.1.0
- * @date 2026-11-26
+ * @version 1.2.0
+ * @date 2026-12-02
  * @changelog
+ *   1.2.0 - Champ door_count (boîtier à 2 portes); si la colonne n'existe pas encore, le reste est
+ *           enregistré quand même + avertissement
  *   1.1.0 - Passage à « approuvé »: une copie est gardée dans panel_layout_versions (historique)
  *   1.0.0 - Version initiale (Panneau virtuel PR 2)
  */
@@ -64,19 +66,28 @@ export async function PUT(request, { params }) {
     }
 
     // Verrou optimiste: l'écriture ne passe que si la version n'a pas bougé entre-temps
-    const { data, error } = await supabaseAdmin
+    const write = (f) => supabaseAdmin
       .from('panel_layouts')
-      .update({ ...fields, version: current.version + 1 })
+      .update({ ...f, version: current.version + 1 })
       .eq('id', params.id)
       .eq('version', current.version)
       .select('id, version, updated_at, status');
+    let warning;
+    let { data, error } = await write(fields);
+    // Colonne door_count absente (migration 20261202 pas encore passée): on enregistre le reste
+    if (error && Object.prototype.hasOwnProperty.call(fields, 'door_count') && /door_count/.test(error.message || '')) {
+      const { door_count, ...rest } = fields;
+      ({ data, error } = await write(rest));
+      if (!error && door_count === 2) {
+        warning = 'L\'option « 2 portes » n\'a pas pu être enregistrée: la migration 20261202_add_panel_layouts_door_count.sql n\'est pas encore appliquée.';
+      }
+    }
     if (error) throw error;
     if (!data || data.length === 0) {
       return fail('Cette disposition vient d\'être modifiée ailleurs. Rechargez la page avant de continuer.', 409);
     }
 
     // Brouillon → approuvé: on garde une copie de la version approuvée
-    let warning;
     if (fields.status === 'approved' && current.status !== 'approved') {
       try {
         const { data: full, error: fullErr } = await supabaseAdmin
