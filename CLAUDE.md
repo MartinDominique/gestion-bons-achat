@@ -703,6 +703,7 @@ vissé) sans L × H × P; boîtier sans fond de panneau L × H ou sans profondeu
 id (UUID), name, project_code, client_name,
 submission_id, submission_number, work_order_id, work_order_number,   -- liens souples, sans FK
 enclosure_code, orientation ('portrait'|'landscape'|'side_left'|'side_right'), hinge_side ('left'|'right'),
+door_count (1|2),          -- 2 = boîtier à 2 portes: séparation au centre
 plate_width_mm, plate_height_mm,
 margin_mm, spare_percent, door_rear_depth_mm, avail_width_mm, avail_height_mm, avail_depth_mm, delta_t, snap_mm,
 items (JSONB), import_report (JSONB),
@@ -1312,6 +1313,12 @@ CRON_SECRET                   # Auth pour cron jobs
       modifie jamais une pièce déjà placée sur le plan. Aucune migration
       Le boîtier déjà dans la soumission est offert en haut de l'onglet « Boîtier » (« Utiliser ce boîtier »,
       `EditorSidePanel.js` v1.4.0)
+    - **Changement de boîtier + 2 portes (2026-12-02):** `setPlate()` de `PanelEditor.js` v1.4.0 garde la
+      disposition **d'un bloc** quand le fond change (`keepOnPlate()` de `layout.ts` v1.3.0); une pièce qui sort
+      d'un fond trop petit revient avec un boîtier assez grand. Case « Boîtier à 2 portes »
+      (`panel_layouts.door_count`, migration `20261202`): séparation au centre (`doorSeam()`), verticale debout,
+      horizontale couché, sur le fond, la porte et le PDF. **Règle:** un changement de fond ne déplace jamais
+      les pièces placées les unes par rapport aux autres
     - **Flux voulu par Martin (2026-11-25):** monter les pièces d'une soumission sur une page blanche, les
       disposer, PUIS choisir le boîtier. Un boîtier ne s'attribue jamais à une pièce: le type « boîtier » d'une
       fiche veut dire « ce produit EST un boîtier »

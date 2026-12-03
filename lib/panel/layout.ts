@@ -15,9 +15,11 @@
  *              - Orientation: boîtier debout ou couché sur le côté, bord de la charnière
  *              Toutes les mesures sont en millimètres. L'origine (0, 0) est le coin
  *              HAUT-GAUCHE du fond de panneau, tel qu'installé; y augmente vers le bas.
- * @version 1.2.0
- * @date 2026-11-26
+ * @version 1.3.0
+ * @date 2026-12-02
  * @changelog
+ *   1.3.0 - keepOnPlate(): la disposition reste d'un bloc sur le fond quand on change de boîtier;
+ *           boîtier à 2 portes: doorSeam(), seamOnPlate(), twoDoorText(), pièce à cheval sur la séparation
  *   1.2.0 - LayoutItem.shape ('round': bouton, voyant, arrêt d'urgence)
  *   1.1.0 - Porte (doorGeometry, findDoorConflicts avec contrôle de profondeur, doorRearDepth) et
  *           orientation du boîtier (isLaidDown, enclosureAsInstalled, hingeEdge) — Panneau virtuel PR 3
@@ -503,12 +505,14 @@ export function doorRearDepth(doorItems: LayoutItem[]): number {
  * Conflits sur la porte:
  *  - pièce qui dépasse de la porte;
  *  - deux pièces de porte qui se chevauchent;
+ *  - boîtier à 2 portes: pièce à cheval sur la séparation (seam);
  *  - PROFONDEUR: une pièce de porte placée devant une pièce du fond, quand
  *    profondeur arrière + profondeur de la pièce du fond > profondeur utile du boîtier.
  * usableDepth = null tant qu'aucun boîtier n'est retenu (pas de contrôle de profondeur).
  */
 export function findDoorConflicts(
-  doorItems: LayoutItem[], plateItems: LayoutItem[], door: DoorGeometry, usableDepth: number | null
+  doorItems: LayoutItem[], plateItems: LayoutItem[], door: DoorGeometry, usableDepth: number | null,
+  seam: Seam | null = null
 ): ConflictReport {
   const conflicts: Conflict[] = [];
   const boxes = new Map(doorItems.map((i) => [i.id, itemBox(i)]));
@@ -521,6 +525,13 @@ export function findDoorConflicts(
     const ba = boxes.get(a.id)!;
     if (ba.x < -EPS || ba.y < -EPS || ba.x + ba.w > door.w + EPS || ba.y + ba.h > door.h + EPS) {
       conflicts.push({ type: 'outside', ids: [a.id], message: `${a.label} dépasse de la porte` });
+    }
+    if (seam) {
+      const a0 = seam.vertical ? ba.x : ba.y;
+      const a1 = a0 + (seam.vertical ? ba.w : ba.h);
+      if (a0 < seam.pos - EPS && a1 > seam.pos + EPS) {
+        conflicts.push({ type: 'outside', ids: [a.id], message: `${a.label} est à cheval sur la séparation des deux portes` });
+      }
     }
     for (let j = index + 1; j < doorItems.length; j++) {
       const b = doorItems[j];
@@ -545,6 +556,53 @@ export function findDoorConflicts(
   const bad = new Set<string>();
   conflicts.forEach((c) => c.ids.forEach((id) => bad.add(id)));
   return { conflicts, bad, badClearance: new Set<string>(), messages: Array.from(new Set(conflicts.map((c) => c.message))) };
+}
+
+// ---------- Changement de fond / de boîtier ----------
+
+/**
+ * Déplacement à donner à TOUTE la disposition (d'un bloc) quand le fond change de taille,
+ * pour qu'elle reste sur le nouveau fond sans que les pièces bougent entre elles.
+ *  - elle tient déjà à sa place: aucun déplacement;
+ *  - elle dépasse à droite / en bas mais tiendrait: on la glisse juste assez;
+ *  - elle est plus grande que le fond: on la cale en haut à gauche (le reste dépasse).
+ */
+export function keepOnPlate(bounds: Bounds, plate: Plate): { dx: number; dy: number } {
+  const axis = (a0: number, a1: number, size: number) => {
+    if (a1 > size + EPS) return r1(Math.max(size - a1, -a0));
+    if (a0 < -EPS) return r1(Math.min(-a0, size - a1));
+    return 0;
+  };
+  return { dx: axis(bounds.x0, bounds.x1, plate.w), dy: axis(bounds.y0, bounds.y1, plate.h) };
+}
+
+// ---------- Deux portes ----------
+
+/** Séparation entre les deux portes, dans le repère de la porte (pos = x si verticale, y sinon). */
+export interface Seam { vertical: boolean; pos: number }
+
+/**
+ * Boîtier à 2 portes: la séparation est au centre. Debout, elle est verticale;
+ * boîtier couché, elle se retrouve horizontale. null = une seule porte.
+ */
+export function doorSeam(
+  door: { w: number; h: number }, doorCount: number | null | undefined, orientation: Orientation | string | null | undefined
+): Seam | null {
+  if (Number(doorCount) !== 2) return null;
+  return isLaidDown(orientation) ? { vertical: false, pos: r1(door.h / 2) } : { vertical: true, pos: r1(door.w / 2) };
+}
+
+/** La même séparation, vue sur le fond de panneau (le fond est centré derrière la porte). */
+export function seamOnPlate(seam: Seam | null, door: DoorGeometry): Seam | null {
+  if (!seam) return null;
+  return { vertical: seam.vertical, pos: r1(seam.pos - (seam.vertical ? door.plateX : door.plateY)) };
+}
+
+/** Phrase d'installation pour un boîtier à 2 portes. */
+export function twoDoorText(seam: Seam): string {
+  return seam.vertical
+    ? 'Deux portes: charnières à gauche et à droite, ouverture au centre'
+    : 'Deux portes: charnières en haut et en bas, ouverture au centre';
 }
 
 // ---------- Orientation du boîtier ----------

@@ -13,9 +13,14 @@
  *                dans les conflits ni dans le calcul du boîtier
  *              - Tous les calculs viennent de lib/panel/layout.ts (module pur, testé)
  *              Desktop d'abord; utilisable au doigt sur tablette (glisser, pincer).
- * @version 1.3.0
- * @date 2026-11-29
+ * @version 1.4.0
+ * @date 2026-12-02
  * @changelog
+ *   1.4.0 - Changement de boîtier / de fond: la disposition reste D'UN BLOC sur le nouveau fond (glissée au
+ *           besoin, jamais éparpillée); une pièce qui dépasse d'un fond trop petit garde sa place dans le bloc
+ *           et revient sur le fond dès qu'on reprend un boîtier assez grand; avis quand des pièces dépassent.
+ *           Boîtier à 2 portes (door_count): séparation des portes sur le fond et sur la porte, conflit si une
+ *           pièce de porte est à cheval dessus
  *   1.3.0 - Écran « Matériel de la soumission » (bouton « Matériel »): classer les lignes de la soumission et
  *           saisir leurs dimensions sans quitter l'éditeur; les pièces prêtes sont déposées dans la zone
  *           « à placer » en une seule étape (syncFromMaterials)
@@ -39,6 +44,7 @@ import {
   findConflicts, requiredPlate, requiredDepth, heatLoad, suggestEnclosures, fitPlate, snapToRail,
   alignItems, distributeItems, itemBox, overlaps, snap,
   doorGeometry, findDoorConflicts, doorRearDepth, enclosureAsInstalled, isLaidDown,
+  boundingBox, keepOnPlate, doorSeam, seamOnPlate,
 } from '../../../lib/panel/layout';
 import { itemFromSpec, doorItemFromSpec, isSpecPlaceable, isDoorSpec, newRail, newDuct, newFreePiece, newDoorPiece, newId } from '../../../lib/panel/items';
 import { formatLength } from '../../../lib/panel/specs';
@@ -249,6 +255,8 @@ export default function PanelEditor({ layoutId }) {
     [enclosure, layout?.orientation]
   );
   const door = useMemo(() => doorGeometry(plate, installed?.ext), [plate, installed]);
+  const seam = useMemo(() => doorSeam(door, layout?.door_count, layout?.orientation), [door, layout?.door_count, layout?.orientation]);
+  const plateSeam = useMemo(() => seamOnPlate(seam, door), [seam, door]);
   const usableDepth = enclosure && n(enclosure.usable_depth_mm) > 0 ? n(enclosure.usable_depth_mm) : null;
 
   const platePendingIds = useMemo(() => {
@@ -271,7 +279,7 @@ export default function PanelEditor({ layoutId }) {
   }, [doorItemsAll, doorPendingIds]);
 
   const report = useMemo(() => findConflicts(placed, plate), [placed, plate]);
-  const doorReport = useMemo(() => findDoorConflicts(doorPlaced, placed, door, usableDepth), [doorPlaced, placed, door, usableDepth]);
+  const doorReport = useMemo(() => findDoorConflicts(doorPlaced, placed, door, usableDepth, seam), [doorPlaced, placed, door, usableDepth, seam]);
   const result = useMemo(() => {
     if (!layout) return null;
     const need = requiredPlate(placed, n(layout.margin_mm, 15), n(layout.spare_percent));
@@ -295,33 +303,73 @@ export default function PanelEditor({ layoutId }) {
   // ----- Actions sur les pièces -----
   /**
    * Change la taille du fond (et, au besoin, le boîtier / l'orientation).
-   * - Les pièces « à placer » à droite ou sous le fond suivent le bord, pour ne pas se
-   *   retrouver sur le fond par accident.
+   * - La DISPOSITION (tout ce qui est placé sur le fond) reste d'un bloc: si elle ne tient plus à
+   *   sa place sur le nouveau fond, on la glisse juste assez; les pièces ne bougent jamais entre elles.
+   * - Fond trop petit: le bloc est calé en haut à gauche et le reste dépasse. Une pièce complètement
+   *   sortie reste dans le bloc (ejectedRef): elle revient sur le fond dès qu'il est assez grand.
+   * - Les pièces « à placer » (jamais placées) restent à droite ou sous le fond, hors du bloc.
    * - La porte change avec le boîtier: les pièces de porte déjà placées restent devant les
    *   mêmes pièces du fond; celles « à placer » suivent le bord droit de la porte.
    */
   const setPlate = useCallback((w, h, extraLayout = {}, nextItems = null) => {
     const cur = stateRef.current;
     const oldW = n(cur.layout.plate_width_mm, 600);
-    const dw = w - oldW;
-    const dh = h - n(cur.layout.plate_height_mm, 600);
+    const oldH = n(cur.layout.plate_height_mm, 600);
     const nextLayout = { ...cur.layout, ...extraLayout };
     const nextEnclosure = libraryRef.current.find((s) => s.kind === 'enclosure' && s.product_code === nextLayout.enclosure_code);
     const oldDoor = doorRef.current;
     const newDoor = doorGeometry({ w, h }, nextEnclosure ? enclosureAsInstalled(nextEnclosure, nextLayout.orientation).ext : null);
     const r1 = (v) => Math.round(v * 10) / 10;
-    const moved = (nextItems || cur.items).map((i) => {
-      const pending = pendingIdsRef.current.has(i.id);
+    const pending = pendingIdsRef.current;
+    const ejected = ejectedRef.current;
+    const source = nextItems || cur.items;
+    const inBlock = (i) => i.zone !== 'door' && (!pending.has(i.id) || ejected.has(i.id));
+    const bb = boundingBox(source.filter(inBlock));
+    // « Ajuster le fond aux pièces » (nextItems) a déjà replacé le bloc
+    const shift = bb && !nextItems ? keepOnPlate(bb, { w, h }) : { dx: 0, dy: 0 };
+    // Zone « à placer »: suit le bord du fond, et reste à l'écart de ce qui dépasse
+    const right = Math.max(w, bb ? bb.x1 + shift.dx : 0);
+    const bottom = Math.max(h, bb ? bb.y1 + shift.dy : 0);
+    const loose = source.filter((i) => i.zone !== 'door' && !inBlock(i));
+    const atRight = loose.filter((i) => i.x >= oldW);
+    const below = loose.filter((i) => i.x < oldW && i.y >= oldH);
+    let pdx = w - oldW;
+    if (atRight.length) pdx = Math.max(pdx, right + 20 - Math.min(...atRight.map((i) => i.x)));
+    let pdy = h - oldH;
+    if (below.length) pdy = Math.max(pdy, bottom + 20 - Math.min(...below.map((i) => i.y)));
+    const rightIds = new Set(atRight.map((i) => i.id));
+    const belowIds = new Set(below.map((i) => i.id));
+    const moved = source.map((i) => {
       if (i.zone === 'door') {
-        if (!pending) return { ...i, x: r1(i.x + newDoor.plateX - oldDoor.plateX), y: r1(i.y + newDoor.plateY - oldDoor.plateY) };
+        if (!pending.has(i.id)) return { ...i, x: r1(i.x + newDoor.plateX - oldDoor.plateX + shift.dx), y: r1(i.y + newDoor.plateY - oldDoor.plateY + shift.dy) };
         return i.x >= oldDoor.w ? { ...i, x: r1(i.x + newDoor.w - oldDoor.w) } : i;
       }
-      if (!pending) return i;
-      if (i.x >= oldW) return { ...i, x: r1(i.x + dw) };
-      return { ...i, y: r1(i.y + dh) };
+      if (inBlock(i)) return shift.dx || shift.dy ? { ...i, x: r1(i.x + shift.dx), y: r1(i.y + shift.dy) } : i;
+      if (rightIds.has(i.id)) return { ...i, x: r1(i.x + pdx) };
+      if (belowIds.has(i.id)) return { ...i, y: r1(i.y + pdy) };
+      return i;
     });
+    // Ce qui dépasse du nouveau fond: on s'en souvient, pour ne pas le confondre avec la zone « à placer »
+    const plateBox = { x: 0, y: 0, w, h };
+    const out = new Set();
+    let overflow = 0;
+    moved.forEach((i) => {
+      if (!inBlock(i)) return;
+      const b = itemBox(i);
+      if (!overlaps(b, plateBox)) out.add(i.id);
+      if (b.x < -0.05 || b.y < -0.05 || b.x + b.w > w + 0.05 || b.y + b.h > h + 0.05) overflow += 1;
+    });
+    ejectedRef.current = out;
     change({ items: moved, layout: { plate_width_mm: w, plate_height_mm: h, ...extraLayout } }, 'plate');
+    if (overflow > 0) {
+      setNotice(`Ce fond est plus petit que ta disposition: ${overflow} pièce${overflow > 1 ? 's dépassent' : ' dépasse'}. `
+        + 'Rien n\'est déplacé dans la disposition: reprends un boîtier plus grand (ou Ctrl+Z) et tout revient sur le fond.');
+    } else {
+      setNotice((cur0) => (cur0.startsWith('Ce fond est plus petit') ? '' : cur0));
+    }
   }, [change]);
+  // Pièces sorties du fond par un changement de boîtier (mémoire de la séance, pas enregistrée)
+  const ejectedRef = useRef(new Set());
   const pendingIdsRef = useRef(new Set());
   pendingIdsRef.current = new Set(pendingIds);
 
@@ -333,6 +381,8 @@ export default function PanelEditor({ layoutId }) {
   const moveItems = useCallback((ids, dx, dy, { railSnap = true, tag = null } = {}) => {
     if (!dx && !dy) return;
     const set = new Set(ids);
+    // Une pièce que l'utilisateur déplace lui-même n'est plus « sortie par un changement de boîtier »
+    ids.forEach((id) => ejectedRef.current.delete(id));
     let next = stateRef.current.items.map((i) => (set.has(i.id)
       ? { ...i, x: Math.round((i.x + dx) * 10) / 10, y: Math.round((i.y + dy) * 10) / 10 } : i));
     if (railSnap) {
@@ -540,7 +590,7 @@ export default function PanelEditor({ layoutId }) {
 
   /** Restaure une version (historique). Reste annulable pour le fond, les pièces, le boîtier et l'orientation. */
   const restoreVersion = (snapshot) => {
-    const keep = ['plate_width_mm', 'plate_height_mm', 'enclosure_code', 'orientation', 'hinge_side', 'margin_mm', 'spare_percent',
+    const keep = ['plate_width_mm', 'plate_height_mm', 'enclosure_code', 'orientation', 'hinge_side', 'door_count', 'margin_mm', 'spare_percent',
       'door_rear_depth_mm', 'avail_width_mm', 'avail_height_mm', 'avail_depth_mm', 'delta_t', 'snap_mm', 'notes'];
     const patch = {};
     keep.forEach((k) => { if (Object.prototype.hasOwnProperty.call(snapshot, k)) patch[k] = snapshot[k]; });
@@ -557,7 +607,7 @@ export default function PanelEditor({ layoutId }) {
       const { generatePanelLayoutPDF } = await import('../PanelLayoutPDF');
       await generatePanelLayoutPDF({
         layout: { ...layout, version: versionRef.current }, plateItems: placed, doorItems: doorPlaced,
-        pendingCount: pendingIds.length, plate, door, result, report, doorReport, enclosure, installed, planFormat,
+        pendingCount: pendingIds.length, plate, door, seam, plateSeam, result, report, doorReport, enclosure, installed, planFormat,
       });
     } catch (e) {
       console.error('PDF disposition:', e);
@@ -731,6 +781,7 @@ export default function PanelEditor({ layoutId }) {
               unit={unit} snapMm={n(layout.snap_mm, 5)} multiMode={multiMode}
               frameName={inDoor ? (door.estimated ? 'Porte estimée (aucun boîtier retenu)' : 'Porte') : 'Fond'}
               ghost={inDoor ? { items: placed, x: door.plateX, y: door.plateY, w: plate.w, h: plate.h } : null}
+              seam={inDoor ? seam : plateSeam}
               enclosureLabel={layout.enclosure_code ? `boîtier ${layout.enclosure_code}${isLaidDown(layout.orientation) ? ' (couché)' : ''}` : ''}
               onSelect={setSelectedIds}
               onMove={(ids, dx, dy) => moveItems(ids, dx, dy)}

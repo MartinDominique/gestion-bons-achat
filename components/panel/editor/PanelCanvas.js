@@ -14,9 +14,10 @@
  *              - Survol: N° de pièce, description, dimensions, source, note
  *              - Les pièces hors du fond (zone « à placer ») sont affichées en plus pâle
  *              Le composant ne modifie rien lui-même: il appelle onMove / onSelect / onDropSpec.
- * @version 1.2.0
- * @date 2026-11-26
+ * @version 1.3.0
+ * @date 2026-12-02
  * @changelog
+ *   1.3.0 - Boîtier à 2 portes: trait de séparation des portes (seam) sur le fond et sur la porte
  *   1.2.0 - Pièces rondes (shape = 'round': boutons, voyants, arrêts d'urgence)
  *   1.1.0 - Vue « Porte »: cadre nommé (frameName), fond de panneau et ses pièces en filigrane derrière
  *           la porte (ghost); photo du produit dans l'infobulle de survol (chargée après 0,4 s, mise en cache)
@@ -73,7 +74,7 @@ function rulerStep(scale, unit) {
 
 const PanelCanvas = forwardRef(function PanelCanvas({
   items, plate, report, selectedIds, pendingIds, unit, snapMm, multiMode,
-  onSelect, onMove, onDropSpec, enclosureLabel, frameName = 'Fond', ghost = null,
+  onSelect, onMove, onDropSpec, enclosureLabel, frameName = 'Fond', ghost = null, seam = null,
 }, ref) {
   const wrapRef = useRef(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -363,6 +364,23 @@ const PanelCanvas = forwardRef(function PanelCanvas({
                 );
               })}
               <text x={ghost.x + px(4)} y={ghost.y + px(13)} fontSize={px(10)} fill="#4b5563">Fond de panneau (derrière la porte)</text>
+            </g>
+          )}
+
+          {/* Boîtier à 2 portes: séparation des portes (trait plein sur la porte, pointillé sur le fond) */}
+          {seam && (
+            <g pointerEvents="none">
+              <line
+                x1={seam.vertical ? seam.pos : 0} y1={seam.vertical ? 0 : seam.pos}
+                x2={seam.vertical ? seam.pos : plate.w} y2={seam.vertical ? plate.h : seam.pos}
+                stroke="#0d9488" strokeWidth={px(ghost ? 3 : 2)} strokeDasharray={ghost ? undefined : `${px(10)} ${px(6)}`}
+              />
+              <text
+                x={seam.vertical ? seam.pos + px(5) : px(5)} y={seam.vertical ? plate.h - px(6) : seam.pos - px(5)}
+                fontSize={px(10)} fill="#0f766e"
+              >
+                Séparation des 2 portes
+              </text>
             </g>
           )}
 

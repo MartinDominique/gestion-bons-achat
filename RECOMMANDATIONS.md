@@ -2938,6 +2938,23 @@ saisir ses mesures demandait des allers-retours dans l'Inventaire (long, risque 
 - `EditorSidePanel.js` v1.4.0 — onglet « Boîtier »: le **boîtier de la soumission** est affiché en haut avec
   « Utiliser ce boîtier » (fond du plan = fond du boîtier), sans attendre que des pièces soient placées
 
+#### ~~Changement de boîtier sans tout replacer + boîtier à 2 portes~~ ✅ COMPLETE (2026-12-02)
+**Problème (Martin):** en changeant de boîtier, les pièces sortaient du fond et il fallait toutes les replacer
+(plusieurs « Annuler » pour revenir). **Besoin:** option « 2 portes » avec la séparation visible.
+
+**Implementation completee (2026-12-02):**
+- `lib/panel/layout.ts` v1.3.0 — `keepOnPlate()` (déplacement du bloc), `doorSeam()`, `seamOnPlate()`,
+  `twoDoorText()`, conflit « à cheval sur la séparation des deux portes » dans `findDoorConflicts()`; 7 tests ajoutés
+- `components/panel/editor/PanelEditor.js` v1.4.0 — `setPlate()`: la disposition reste **d'un bloc** (glissée
+  juste assez si elle ne tient plus à sa place; calée en haut à gauche si le fond est trop petit). Une pièce
+  sortie d'un fond trop petit reste dans le bloc et revient sur le fond avec un boîtier assez grand; avis à l'écran.
+  La zone « à placer » reste à l'écart de ce qui dépasse
+- `components/panel/editor/EditorSidePanel.js` v1.5.0 — case **« Boîtier à 2 portes »** (onglet Boîtier),
+  pictogramme à 2 portes; `PanelCanvas.js` v1.3.0 — trait de séparation (pointillé sur le fond, plein sur la porte)
+- `components/panel/PanelLayoutPDF.js` v1.1.0 — séparation sur les plans + mention au résumé
+- `supabase/migrations/20261202_add_panel_layouts_door_count.sql` — `panel_layouts.door_count` (1 ou 2, défaut 1)
+- `lib/services/panel-layouts.js` v1.5.0, `app/api/panel-layouts/[id]/route.js` v1.2.0 (tolère la colonne absente)
+
 ### 2026-11-27 - ~~BT/BL: ajuster le coûtant et le vendant sur place (fenêtre « Ajuster stock / prix »)~~ ✅ COMPLETE (2026-11-27)
 **Besoin (Martin):** corriger les prix au moment de faire le BT/BL, pour ne pas l'oublier à la facture.
 
@@ -3116,4 +3133,4 @@ Besoin (Martin): en classant des produits au milieu de la liste, il fallait remo
 
 ---
 
-*Document genere le 2026-02-05, mis a jour le 2026-11-29 par Claude AI*
+*Document genere le 2026-02-05, mis a jour le 2026-12-02 par Claude AI*
