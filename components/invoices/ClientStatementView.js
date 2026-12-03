@@ -16,10 +16,22 @@
  *              - Notes de crédit (factures à total négatif): affichées en vert avec le
  *                badge « Crédit », déduites du solde, réglables par un remboursement ou
  *                l'application du crédit (montant négatif)
+ *              - Deux dates, deux rôles: le RELEVÉ (retard, intérêts, vieillissement, PDF,
+ *                courriel) est calculé à la date du relevé; la SAISIE D'UN PAIEMENT (retard,
+ *                intérêt couru, escompte de chaque facture cochée) et l'historique des
+ *                paiements sont calculés à la date du paiement (saisie en différé possible)
  *              - Mobile-first: champs numériques auto-select, touch targets 44px
- * @version 1.12.0
- * @date 2026-11-27
+ * @version 1.13.0
+ * @date 2026-12-03
  * @changelog
+ *   1.13.0 - Retard à la date du paiement (demande Martin 2026-12-03): une facture cochée
+ *            affiche « Au paiement du 25 nov.: 4 j de retard · intérêt couru 0,59 $ » (ou
+ *            « reçu avant l'échéance ») calculé avec la date saisie, en plus du retard du
+ *            relevé; l'escompte 2 % compte les jours entre la facture et le PAIEMENT (avant:
+ *            la date du jour, ni relevé ni paiement) avec l'admissibilité selon la condition
+ *            « 2% 10 »; chaque paiement de l'historique indique « reçu n j après l'échéance »
+ *            / « avant l'échéance »; avis si le paiement est daté après la date du relevé
+ *            (il n'apparaîtra pas sur ce relevé) ou dans le futur. Calculs: lib/utils/paymentDelay.js
  *   1.12.0 - Compte payeur commun: relevé combiné de plusieurs fiches client (ex. usines
  *            U1 + U2) sous un seul nom; pastille de la fiche d'origine sur chaque facture,
  *            rappel « Regroupe: … » en en-tête, courriels des autres fiches proposés
@@ -68,6 +80,8 @@ import {
   DollarSign, Clock, Mail, Plus, CreditCard, Calendar,
 } from 'lucide-react';
 import { PAYMENT_METHODS, paymentMethodLabel } from '../../lib/constants/paymentMethods';
+import { paymentTermsDefinition } from '../../lib/constants/paymentTerms';
+import { paymentDelay, delayLabel, interestForDays, daysBetween } from '../../lib/utils/paymentDelay';
 import Toast from '../Toast';
 
 const METHODS = PAYMENT_METHODS;
@@ -107,13 +121,6 @@ const fmtDate = (dateStr) => {
   if (!dateStr) return '-';
   const [y, m, d] = dateStr.split('-');
   return `${parseInt(d)} ${MONTHS_FR[parseInt(m)]} ${y}`;
-};
-
-const daysSince = (dateStr) => {
-  if (!dateStr) return 0;
-  const ref = new Date(todayStr() + 'T00:00:00');
-  const d = new Date(dateStr + 'T00:00:00');
-  return Math.floor((ref - d) / (1000 * 60 * 60 * 24));
 };
 
 export default function ClientStatementView({ clientId, onClose, onChanged }) {
@@ -819,9 +826,26 @@ export default function ClientStatementView({ clientId, onClose, onChanged }) {
                     />
                   </div>
                 </div>
-                <p className="text-xs text-gray-500 dark:text-gray-400 mb-2">
+                <p className="text-xs text-gray-500 dark:text-gray-400 mb-1">
                   Cochez les factures réglées par ce paiement, ajustez le montant appliqué au besoin (paiement partiel possible).
                 </p>
+                <p className="text-xs text-gray-500 dark:text-gray-400">
+                  Le retard, l&apos;intérêt couru et l&apos;escompte d&apos;une facture cochée sont calculés à la{' '}
+                  <strong className="text-gray-700 dark:text-gray-300">date du paiement</strong> ci-dessus
+                  (saisie en différé possible), pas à la date du relevé.
+                </p>
+                {pay.payment_date && pay.payment_date > asOf && (
+                  <p className="mt-2 text-xs font-medium text-amber-700 dark:text-amber-400">
+                    Paiement daté après la date du relevé ({fmtDate(asOf)}): il sera bien enregistré, mais
+                    n&apos;apparaîtra pas sur ce relevé (la facture y restera due). Mettez le relevé à
+                    « Aujourd&apos;hui » pour le voir.
+                  </p>
+                )}
+                {pay.payment_date && pay.payment_date > todayStr() && (
+                  <p className="mt-1 text-xs font-medium text-amber-700 dark:text-amber-400">
+                    Date de paiement dans le futur: vérifiez la date reçue.
+                  </p>
+                )}
               </div>
 
               {/* Liste des factures impayées */}
@@ -829,8 +853,15 @@ export default function ClientStatementView({ clientId, onClose, onChanged }) {
                 {data.invoices.map(inv => {
                   const a = alloc[inv.id] || {};
                   const disc = discountFor(inv);
-                  const dSince = daysSince(inv.invoice_date);
                   const isCredit = !!inv.is_credit;
+                  // Situation À LA DATE DU PAIEMENT saisie (pas à la date du relevé)
+                  const atPay = paymentDelay(inv.due_date, pay.payment_date);
+                  const accrued = isCredit ? 0 : interestForDays(inv.balance, atPay.late, data?.interest_rate);
+                  // Escompte: jours entre la facture et le paiement + admissibilité (« 2% 10 »)
+                  const dSince = daysBetween(inv.invoice_date, pay.payment_date);
+                  const termsDef = paymentTermsDefinition(inv.payment_terms || data?.payment_terms);
+                  const discountDays = termsDef?.discount_days || null;
+                  const discountOk = discountDays !== null && dSince !== null ? dSince <= discountDays : null;
                   return (
                     <div
                       key={inv.id}
@@ -903,6 +934,15 @@ export default function ClientStatementView({ clientId, onClose, onChanged }) {
                                     {p.discount_applied > 0 && ` (+ escompte ${fmtCurrency(p.discount_applied)})`}
                                     {' '}· {METHODS.find(m => m.value === p.method)?.label || p.method}
                                     {p.reference && ` #${p.reference}`}
+                                    {!isCredit && delayLabel(inv.due_date, p.payment_date) && (
+                                      <span className={
+                                        paymentDelay(inv.due_date, p.payment_date).late > 0
+                                          ? 'text-red-500 dark:text-red-400'
+                                          : 'text-emerald-600 dark:text-emerald-400'
+                                      }>
+                                        {' '}· {delayLabel(inv.due_date, p.payment_date)}
+                                      </span>
+                                    )}
                                   </span>
                                   <button
                                     onClick={() => deletePayment(p.id, inv.invoice_number)}
@@ -914,6 +954,37 @@ export default function ClientStatementView({ clientId, onClose, onChanged }) {
                                   </button>
                                 </div>
                               ))}
+                            </div>
+                          )}
+
+                          {/* Situation à la date du paiement (≠ date du relevé) */}
+                          {a.selected && !isCredit && (
+                            <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+                              <span className="inline-flex items-center gap-1 text-gray-600 dark:text-gray-400">
+                                <Clock className="w-3 h-3" />
+                                Au paiement du <strong className="text-gray-800 dark:text-gray-200">{fmtDate(pay.payment_date)}</strong>:
+                              </span>
+                              {atPay.status === 'late' ? (
+                                <span className="font-medium text-red-600 dark:text-red-400">
+                                  {atPay.late} j de retard
+                                  {accrued > 0 && ` · intérêt couru ${fmtCurrency(accrued)}`}
+                                </span>
+                              ) : atPay.status === 'early' ? (
+                                <span className="font-medium text-emerald-700 dark:text-emerald-400">
+                                  reçu {atPay.early} j avant l&apos;échéance ({fmtDate(inv.due_date)})
+                                </span>
+                              ) : atPay.status === 'on_time' ? (
+                                <span className="font-medium text-emerald-700 dark:text-emerald-400">
+                                  reçu le jour de l&apos;échéance
+                                </span>
+                              ) : (
+                                <span className="text-amber-600 dark:text-amber-400">date de paiement invalide</span>
+                              )}
+                              {atPay.status !== 'unknown' && atPay.late !== inv.days_overdue && (
+                                <span className="text-gray-400 dark:text-gray-500">
+                                  (relevé au {fmtDate(asOf)}: {inv.days_overdue > 0 ? `${inv.days_overdue} j de retard` : 'pas en retard'})
+                                </span>
+                              )}
                             </div>
                           )}
 
@@ -954,7 +1025,15 @@ export default function ClientStatementView({ clientId, onClose, onChanged }) {
                                   />
                                   <span className="text-xs text-gray-700 dark:text-gray-300">
                                     Escompte 2% ({fmtCurrency(disc)})
-                                    <span className="text-gray-400"> · {dSince} j depuis facturation</span>
+                                    {dSince !== null && (
+                                      <span className="text-gray-400"> · payé {dSince} j après la facture</span>
+                                    )}
+                                    {discountOk === true && (
+                                      <span className="text-emerald-600 dark:text-emerald-400"> · admissible (≤ {discountDays} j)</span>
+                                    )}
+                                    {discountOk === false && (
+                                      <span className="text-amber-600 dark:text-amber-400"> · hors délai (&gt; {discountDays} j)</span>
+                                    )}
                                   </span>
                                 </label>
                               )}

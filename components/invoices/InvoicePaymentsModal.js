@@ -12,9 +12,13 @@
  *              - Suppression d'un paiement (confirmation) → statut de la facture recalculé —
  *                UNIQUEMENT si allowDelete (option Paramètres), sinon consultation seulement
  *              - Lien vers l'état de compte du client; portail z-[80]; touch targets 44 px
- * @version 1.2.0
- * @date 2026-11-10
+ *              - Par paiement: « reçu n j après l'échéance » (rouge) / « avant l'échéance »
+ *                (vert), calculé à la DATE DU PAIEMENT (lib/utils/paymentDelay.js)
+ * @version 1.3.0
+ * @date 2026-12-03
  * @changelog
+ *   1.3.0 - Retard au paiement affiché sur chaque paiement (date du paiement − échéance de la
+ *           facture), pour retrouver dans l'historique si une facture a été payée en retard
  *   1.2.0 - Écran de consultation par défaut: la poubelle « supprimer ce paiement » n'apparaît que
  *           si la prop allowDelete est vraie (Paramètres → Facturation → case dédiée, décochée
  *           par défaut). Sinon, rappel « consultation seulement » en pied (décision Martin)
@@ -27,8 +31,9 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { X, Wallet, CheckCircle, Trash2, Loader2, AlertCircle, Receipt, StickyNote, Hash } from 'lucide-react';
+import { X, Wallet, CheckCircle, Trash2, Loader2, AlertCircle, Receipt, StickyNote, Hash, Clock } from 'lucide-react';
 import { paymentMethodLabel } from '../../lib/constants/paymentMethods';
+import { paymentDelay, delayLabel } from '../../lib/utils/paymentDelay';
 
 const MONTHS = ['', 'jan.', 'fév.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
 
@@ -272,6 +277,17 @@ export default function InvoicePaymentsModal({ open, invoice, onClose, onOpenSta
                                 <Hash className="w-3.5 h-3.5 text-gray-400" />
                                 {(p.reference || '').trim() || <span className="font-sans text-gray-400 dark:text-gray-500">aucun N°</span>}
                               </span>
+                              {/* Retard à la date du paiement (pas à la date du jour) */}
+                              {inv.total > 0 && delayLabel(inv.due_date, p.payment_date) && (
+                                <span className={`inline-flex items-center gap-1 text-xs font-medium ${
+                                  paymentDelay(inv.due_date, p.payment_date).late > 0
+                                    ? 'text-red-600 dark:text-red-400'
+                                    : 'text-emerald-600 dark:text-emerald-400'
+                                }`}>
+                                  <Clock className="w-3.5 h-3.5" />
+                                  {delayLabel(inv.due_date, p.payment_date)}
+                                </span>
+                              )}
                             </div>
 
                             {p.notes && (

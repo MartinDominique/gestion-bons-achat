@@ -1571,6 +1571,33 @@ qui ouvre l'état de compte du client.
 **Note:** La migration SQL `20260614_create_invoice_payments.sql` doit être exécutée manuellement
 dans Supabase Dashboard. Le PDF du relevé réutilise le bucket Storage `invoices` (préfixe `statements/`).
 
+- **Amélioration (2026-12-03) — retard à la date du paiement:** ✅ COMPLETE (2026-12-03)
+  - **Constat (Martin, Fabrication SBL, facture 23103):** « 12 j de retard » au relevé du 3 déc. et
+    « 4 j » au relevé du 25 nov. — le retard et l'intérêt suivaient uniquement la **date du relevé**.
+    En saisissant un paiement en différé (reçu le 25 nov., entré le 3 déc.), rien ne montrait le retard
+    **au moment de la réception**. L'historique n'avait jamais rien de faux: un paiement n'enregistre que
+    date / montant / mode / N° / note, aucun retard ni intérêt n'y est stocké (c'est recalculable: date du
+    paiement − échéance). Bug annexe: « n j depuis facturation » (escompte 2 %) utilisait la date du
+    **jour**, ni le relevé ni le paiement.
+  - **Décision (solution mixte):** la page garde ses deux rôles avec une date chacun. Le **relevé**
+    (retard, intérêts, vieillissement, totaux, aperçu PDF, courriel) reste calculé à la **date du relevé**
+    — c'est le document envoyé au client. La **saisie d'un paiement** et l'**historique** sont calculés à
+    la **date du paiement**.
+  - `lib/utils/paymentDelay.js` (nouveau, pur, testé `lib/utils/paymentDelay.test.js`): `daysBetween()`,
+    `daysLate()`, `interestForDays()`, `paymentDelay()`, `delayLabel()` sur des dates YYYY-MM-DD (aucun
+    fuseau). `lib/services/invoice-payments.js` v1.3.0: `daysOverdue()` / `computeInterest()` délèguent à
+    cette source unique (relevé et paiement = même formule: solde × taux × jours / 365).
+  - `components/invoices/ClientStatementView.js` v1.13.0: facture cochée → ligne « **Au paiement du
+    25 nov. 2026: 4 j de retard · intérêt couru 0,59 $** » (ou « reçu n j avant l'échéance » / « le jour
+    de l'échéance »), avec rappel du retard du relevé entre parenthèses quand il diffère; escompte 2 % →
+    « payé n j après la facture · admissible (≤ 10 j) / hors délai » selon la condition « 2% 10 Net 30 »;
+    chaque paiement de l'historique → « reçu n j après l'échéance » (rouge) / « avant l'échéance » (vert);
+    avis ambre si le paiement est daté **après la date du relevé** (enregistré, mais absent de ce relevé:
+    la facture y reste due) ou dans le futur. `components/invoices/InvoicePaymentsModal.js` v1.3.0 (onglet
+    Factures): même étiquette de retard par paiement.
+  - Non modifié: PDF et courriel du relevé (toujours à la date du relevé), table `invoice_payments`
+    (aucune colonne: le retard se déduit), API paiements. Aucune migration.
+
 ---
 
 ### Rapports comptables (Ventes + Paiements) ✅ COMPLETE (2026-06-14)
@@ -3133,4 +3160,4 @@ Besoin (Martin): en classant des produits au milieu de la liste, il fallait remo
 
 ---
 
-*Document genere le 2026-02-05, mis a jour le 2026-12-02 par Claude AI*
+*Document genere le 2026-02-05, mis a jour le 2026-12-03 par Claude AI*
