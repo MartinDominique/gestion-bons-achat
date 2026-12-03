@@ -494,6 +494,7 @@ lib/services/invoice-inventory.js   → Sync inventaire ↔ facture (delta = fac
 lib/constants/deduction.js          → Déduction « Varia »: libellé, sentinelles invoice_id (-1 Acomba, -2 Varia), helpers isDeduction()/invoiceIndicator()
 lib/utils/holidays.js               → Jours fériés Québec (calcul dynamique)
 lib/utils/priceShift.js             → Décalage historique prix (3 niveaux)
+lib/utils/paymentDelay.js           → Retard d'une facture À UNE DATE (relevé OU paiement) + intérêt simple — source unique, pur, testé
 lib/utils/currency.js               → Conversion USD→CAD (taux + frais bancaires), cost_price toujours en CAD
 lib/constants/paymentTerms.js       → Source unique conditions de paiement (liste, défaut, échéance) + mention d'intérêts (Soum./Facture/État de compte — jamais BT/BL)
 lib/utils/productSearch.js          → Recherche produits tolérante (tirets/accents ignorés)
@@ -989,6 +990,7 @@ CRON_SECRET                   # Auth pour cron jobs
     - **Reste:** exécuter la migration SQL `20260614_create_invoice_payments.sql` dans Supabase Dashboard
     - **Amélioration (2026-10-02):** `ClientStatementView.js` v1.10.0 — après un paiement enregistré, écran « Paiement enregistré » (montant, mode, N° de facture(s)) ~3 s puis fermeture automatique de la fiche → retour à la liste des états de compte; boutons « Fermer maintenant » / « Rester sur ce client »
     - **Amélioration (2026-11-08):** `StatementManager.js` v1.2.0 — outil de tri de la liste des clients: **Nom (A-Z)** (fr-CA), **Montant dû** (décroissant, défaut = ordre actuel), **En retard** (montant en retard décroissant, puis retard le plus ancien, puis solde). Boutons dans la barre (44 px sur mobile) + en-têtes Client / En retard / Solde dû cliquables (desktop); choix mémorisé (localStorage). Tri côté client, aucune migration
+    - **Amélioration (2026-12-03) — deux dates, deux rôles:** le **relevé** (retard, intérêts, vieillissement, PDF, courriel) est calculé à la **date du relevé**; la **saisie d'un paiement** (facture cochée → « Au paiement du 25 nov.: 4 j de retard · intérêt couru 0,59 $ », escompte 2 % « payé n j après la facture · admissible ≤ 10 j ») et l'**historique** (« reçu n j après l'échéance » sur chaque paiement, état de compte + fenêtre « Paiements ») sont calculés à la **date du paiement** (saisie en différé). Avis si le paiement est daté après la date du relevé. Source unique: `lib/utils/paymentDelay.js` (pur, testé), utilisé aussi par `invoice-payments.js` v1.3.0. `ClientStatementView.js` v1.13.0, `InvoicePaymentsModal.js` v1.3.0. Aucun retard ni intérêt n'est stocké dans `invoice_payments` (déduit de la date). Aucune migration
 
 21. ~~**Rapports comptables (Ventes + Paiements)**~~ - ✅ COMPLÉTÉ (2026-06-14)
     - `supabase/migrations/20260614b_add_accountant_email.sql` — colonne `settings.accountant_email`
