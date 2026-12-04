@@ -9,9 +9,10 @@
  *              - Onglet "Rapports compta": ventes + paiements (PDF + envoi au comptable)
  *              - Onglet "Factures": pastille « Payée le … · Chèque #… » → fenêtre « Paiements »
  *                (date, mode, N° chèque/virement, note, factures réglées par le même paiement)
- * @version 2.9.2
- * @date 2026-11-10
+ * @version 2.10.0
+ * @date 2026-12-04
  * @changelog
+ *   2.10.0 - Uniformisation des listes: clic sur la ligne = ouvrir (À facturer → fiche de facturation, Factures → la facture), via lib/utils/rowClick.js; N° BT/BL, pastille de paiement, PDF, Imprimer, Envoyer, État de compte et Supprimer gardent leur action
  *   2.9.2 - Fenêtre « Paiements »: poubelle visible seulement si settings.allow_payment_delete_from_invoices
  *   2.9.1 - Cellulaire (< 640 px): la rangée des 4 onglets passe à la ligne (flex-wrap, 44 px) et
  *           les filtres « Du / au » prennent toute la largeur (champs date en flex-1, min-w-0,
@@ -73,6 +74,7 @@ import StatementManager from './StatementManager';
 import AccountingReports from './AccountingReports';
 import InvoicePaymentsModal, { paymentSummary } from './InvoicePaymentsModal';
 import { ReferenceLink } from '../SplitView';
+import { rowClick, ROW_CLICK_CLASS } from '../../lib/utils/rowClick';
 
 export default function InvoiceManager() {
   const [activeTab, setActiveTab] = useState('to_invoice');
@@ -780,7 +782,8 @@ export default function InvoiceManager() {
                   {filteredToInvoiceItems.map(item => (
                     <div
                       key={`${item._type}-${item.id}`}
-                      className="p-3 border-b dark:border-b-gray-700 last:border-b-0"
+                      onClick={rowClick(() => handleCreateInvoice(item, item._type))}
+                      className={`p-3 border-b dark:border-b-gray-700 last:border-b-0 active:bg-emerald-50 dark:active:bg-emerald-900/10 ${ROW_CLICK_CLASS}`}
                     >
                       <div className="flex items-center justify-between mb-2">
                         <span className="flex items-center gap-1">
@@ -847,7 +850,8 @@ export default function InvoiceManager() {
                     <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
                       {filteredToInvoiceItems.map((item, index) => (
                         <tr key={`${item._type}-${item.id}`}
-                          className={`hover:bg-emerald-50 dark:hover:bg-emerald-900/10 transition-colors ${
+                          onClick={rowClick(() => handleCreateInvoice(item, item._type))}
+                          className={`${ROW_CLICK_CLASS} hover:bg-emerald-50 dark:hover:bg-emerald-900/10 transition-colors ${
                             index % 2 === 0 ? 'bg-white/50 dark:bg-gray-800/50' : 'bg-gray-50/50 dark:bg-gray-900/30'
                           }`}
                         >
@@ -1060,7 +1064,8 @@ export default function InvoiceManager() {
                     {invoices.map(invoice => (
                       <div
                         key={invoice.id}
-                        className="p-3 border-b dark:border-b-gray-700 last:border-b-0"
+                        onClick={rowClick(() => handleViewInvoice(invoice))}
+                        className={`p-3 border-b dark:border-b-gray-700 last:border-b-0 active:bg-emerald-50 dark:active:bg-emerald-900/10 ${ROW_CLICK_CLASS}`}
                       >
                         <div className="flex items-center justify-between mb-2">
                           <span className="font-mono text-sm font-bold text-gray-900 dark:text-gray-100">
@@ -1134,7 +1139,8 @@ export default function InvoiceManager() {
                       <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
                         {invoices.map((invoice, index) => (
                           <tr key={invoice.id}
-                            className={`hover:bg-emerald-50 dark:hover:bg-emerald-900/10 transition-colors ${
+                            onClick={rowClick(() => handleViewInvoice(invoice))}
+                            className={`${ROW_CLICK_CLASS} hover:bg-emerald-50 dark:hover:bg-emerald-900/10 transition-colors ${
                               index % 2 === 0 ? 'bg-white/50 dark:bg-gray-800/50' : 'bg-gray-50/50 dark:bg-gray-900/30'
                             }`}
                           >

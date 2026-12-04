@@ -4,9 +4,10 @@
  *              - Liste, création, modification, suppression des AF
  *              - Réception directe et réception AF
  *              - Gestion des adresses de livraison fournisseur
- * @version 1.4.3
- * @date 2026-11-29
+ * @version 1.5.0
+ * @date 2026-12-04
  * @changelog
+ *   1.5.0 - Uniformisation des listes: clic sur la ligne = ouvrir (lib/utils/rowClick.js); les boutons de la ligne gardent leur action (tableau desktop; les cartes mobile l'avaient déjà)
  *   1.4.3 - Retrait de handleTestEmail (code mort). Fix: fermer « Importer depuis une Soumission » par le X ne vidait pas la sélection (deux fonctions non transmises)
  *   1.4.2 - Mode sombre (suite): bouton Réinitialiser, pastilles client / BA lié, boutons Modifier/Supprimer/Recevoir (desktop + mobile), ligne compteur des cartes mobile, pastille « Par défaut » des adresses
  *   1.4.1 - Mode sombre: fenêtre « Importer depuis une Soumission » entièrement adaptée (cartes de
@@ -48,6 +49,7 @@ import {
   getPONumber
 } from './SupplierPurchaseServices';
 import ReferenceLink from './SplitView/ReferenceLink';
+import { rowClick, ROW_CLICK_CLASS } from '../lib/utils/rowClick';
 
 export default function SupplierPurchaseManager() {
   // Utilisation du hook principal
@@ -639,7 +641,11 @@ export default function SupplierPurchaseManager() {
               {filteredPurchases.map((purchase) => {
                 const poNumber = getPONumber(purchase, purchaseOrders);
                 return (
-                  <tr key={purchase.id} className="hover:bg-gray-50 dark:hover:bg-gray-800">
+                  <tr
+                    key={purchase.id}
+                    onClick={rowClick(() => handleEditPurchase(purchase))}
+                    className={`hover:bg-orange-50 dark:hover:bg-orange-900/20 ${ROW_CLICK_CLASS}`}
+                  >
                     <td className="px-2 py-4 whitespace-nowrap">
                       <span className="bg-orange-100 dark:bg-orange-900/40 text-orange-800 dark:text-orange-200 px-2 py-1 rounded text-xs font-medium">
                         {purchase.purchase_number}

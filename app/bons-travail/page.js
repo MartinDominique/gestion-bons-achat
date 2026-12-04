@@ -6,9 +6,10 @@
  *              - Actions: modifier, supprimer, envoyer
  *              - Statistiques combinées
  *              - Badge BO et indicateur BL de suivi
- * @version 2.8.0
- * @date 2026-11-07
+ * @version 2.9.0
+ * @date 2026-12-04
  * @changelog
+ *   2.9.0 - Uniformisation des listes: clic sur la ligne = ouvrir (lib/utils/rowClick.js); les boutons de la ligne gardent leur action (tableau desktop; les cartes mobile l'avaient déjà)
  *   2.8.0 - Indicateur facture: pastille violette + mention « Varia » (BT/BL fermé par déduction,
  *           invoice_id = -2, aucune facture créée); libellés centralisés (lib/constants/deduction)
  *   2.7.0 - Desktop grand écran (≥ 1536 px): largeur étendue (2xl:max-w-none) pour profiter de l'espace sur les côtés; tablette/cellulaire inchangés
@@ -33,6 +34,7 @@ import { useRouter } from 'next/navigation';
 import { Plus, Calendar, Clock, User, FileText, Edit, Trash2, Send, Eye, Search, Truck, Package, DollarSign } from 'lucide-react';
 import ConnectionStatus from '../../components/ConnectionStatus';
 import { invoiceIndicator, isDeduction, DEDUCTION_LABEL } from '../../lib/constants/deduction';
+import { rowClick, ROW_CLICK_CLASS } from '../../lib/utils/rowClick';
 
 export default function BonsTravailPage() {
   const [workOrders, setWorkOrders] = useState([]);
@@ -643,8 +645,8 @@ export default function BonsTravailPage() {
                   return (
                     <div
                       key={key}
-                      onClick={() => handleEdit(item)}
-                      className={`p-3 border-b dark:border-b-gray-700 last:border-b-0 hover:bg-blue-50 dark:hover:bg-blue-900/20 active:bg-blue-100 dark:active:bg-blue-900/30 cursor-pointer ${
+                      onClick={rowClick(() => handleEdit(item))}
+                      className={`touch-manipulation p-3 border-b dark:border-b-gray-700 last:border-b-0 hover:bg-blue-50 dark:hover:bg-blue-900/20 active:bg-blue-100 dark:active:bg-blue-900/30 cursor-pointer ${
                         isOld ? 'bg-red-50 dark:bg-red-900/20 border-l-4 border-l-red-500' : ''
                       }`}
                     >
@@ -759,7 +761,7 @@ export default function BonsTravailPage() {
                       const isOld = dateStr && (new Date() - new Date(dateStr)) > (15 * 24 * 60 * 60 * 1000) && item.status !== 'sent';
 
                       return (
-                        <tr key={key} className={`hover:bg-gradient-to-r hover:from-blue-50 hover:to-indigo-50 dark:hover:from-blue-900/20 dark:hover:to-indigo-900/20 transition-all duration-200 ${
+                        <tr key={key} onClick={rowClick(() => handleEdit(item))} className={`${ROW_CLICK_CLASS} hover:bg-gradient-to-r hover:from-blue-50 hover:to-indigo-50 dark:hover:from-blue-900/20 dark:hover:to-indigo-900/20 transition-all duration-200 ${
                           isOld ? 'bg-red-100 dark:bg-red-900/20 border-l-4 border-l-red-500' : index % 2 === 0 ? 'bg-white/50 dark:bg-gray-800/50' : 'bg-gray-50/50 dark:bg-gray-900/30'
                         }`}>
                           <td className="px-6 py-4 whitespace-nowrap">
@@ -827,7 +829,7 @@ export default function BonsTravailPage() {
                             </span>
                           </td>
                           <td className="px-6 py-4 text-sm text-gray-600 dark:text-gray-400 w-48">
-                            <div title={item._description || 'Aucune description'} className="cursor-help">
+                            <div title={item._description || 'Aucune description'} className="cursor-pointer">
                               {truncateText(item._description, 60)}
                             </div>
                           </td>

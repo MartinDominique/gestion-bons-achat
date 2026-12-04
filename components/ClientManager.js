@@ -3,9 +3,10 @@
  * @description Gestionnaire de la liste des clients.
  *              - Affichage, recherche, création, modification et suppression de clients
  *              - Sections contacts (Principal, #2, Administration, Facturation) avec badges colorés
- * @version 1.1.0
- * @date 2026-06-17
+ * @version 1.2.0
+ * @date 2026-12-04
  * @changelog
+ *   1.2.0 - Uniformisation des listes: clic sur la carte = ouvrir la fiche client (lib/utils/rowClick.js); courriel, téléphone et « Supprimer » gardent leur action
  *   1.1.0 - Ajout du courriel de facturation (email_billing) dans l'aperçu de la carte client
  *   1.0.1 - Correction dark mode: fonds vert/mauve/bleu → gris neutre; en-tête bg-white
  *   1.0.0 - Version initiale
@@ -16,6 +17,7 @@ import { useEffect, useState } from 'react';
 import { createClient } from '../lib/supabase';
 import { User, Users, Building, Search, Plus, X } from 'lucide-react';
 import ClientModal from './ClientModal';
+import { rowClick, ROW_CLICK_CLASS } from '../lib/utils/rowClick';
 
 export default function ClientManager({ onClose }) {
   const supabase = createClient();
@@ -165,7 +167,11 @@ export default function ClientManager({ onClose }) {
             ) : (
               <div className="space-y-4">
                 {filtered.map((client) => (
-                  <div key={client.id} className="border border-gray-200 dark:border-gray-700 rounded-lg p-4 hover:bg-gray-50 dark:hover:bg-gray-800">
+                  <div
+                    key={client.id}
+                    onClick={rowClick(() => { setEditingClient(client); setShowClientForm(true); })}
+                    className={`border border-gray-200 dark:border-gray-700 rounded-lg p-4 hover:bg-gray-50 dark:hover:bg-gray-800 ${ROW_CLICK_CLASS}`}
+                  >
                     
                     {/* Affichage mobile-first */}
                     <div className="flex flex-col sm:flex-row sm:justify-between">

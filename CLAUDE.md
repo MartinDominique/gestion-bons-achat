@@ -1421,6 +1421,13 @@ CRON_SECRET                   # Auth pour cron jobs
     - **Règle:** ne jamais écrire `parseInt(quantité)` ni un `step` en dur sur un champ quantité: passer par
       `parseQuantity()` / `quantityStep()` / `confirmQuantity()`
 
+52. ~~**Uniformisation des listes: clic sur la ligne = ouvrir**~~ - ✅ COMPLÉTÉ (2026-12-04)
+    - `lib/utils/rowClick.js` (nouveau): `rowClick(fn)` + `ROW_CLICK_CLASS`. Appliqué à Notes, AF (+ fournisseurs),
+      Panneaux, BT/BL, Facturation (À facturer + Factures), Clients; BA, Soumissions, Inventaire, État de compte
+      l'avaient déjà
+    - **Règle:** toute nouvelle liste ouvre sa ligne au clic via `rowClick()`; ne pas écrire de `stopPropagation`
+      bouton par bouton (le helper ignore déjà boutons, liens, sélecteurs, champs et `data-no-row-click`)
+
 ### À faire (priorité utilisateur)
 6. **Statut soumissions** - Import partiel + changement auto "Acceptée" + ref croisée BA
 7. **Bandeau alertes** - BA orphelins / AF reçus sans livraison (reste Phase 3)

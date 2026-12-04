@@ -7,9 +7,10 @@
  *                « Panneau virtuel » est cochée arrivent dans la zone « à placer ») ou vide
  *              - Par ligne: Ouvrir, Dupliquer (sert de modèle), Approuver / Remettre en
  *                brouillon, Supprimer (avec confirmation)
- * @version 1.0.0
- * @date 2026-11-25
+ * @version 1.1.0
+ * @date 2026-12-04
  * @changelog
+ *   1.1.0 - Uniformisation des listes: clic sur la ligne = ouvrir (lib/utils/rowClick.js); les boutons de la ligne gardent leur action (Dupliquer / Approuver / Supprimer inchangés)
  *   1.0.0 - Version initiale (Panneau virtuel PR 2)
  */
 import React, { useState, useEffect, useCallback, useRef } from 'react';
@@ -19,6 +20,7 @@ import { Plus, Copy, Trash2, Loader2, Search, X, LayoutGrid, CheckCircle2, FileT
 import { supabase } from '../../lib/supabase';
 import { formatLength } from '../../lib/panel/specs';
 import { usePanelUnit, UnitToggle } from './usePanelUnit';
+import { rowClick, ROW_CLICK_CLASS } from '../../lib/utils/rowClick';
 
 const INPUT =
   'w-full px-3 py-2 min-h-[44px] border border-gray-300 dark:border-gray-600 rounded-lg text-sm ' +
@@ -270,7 +272,7 @@ export default function PanelLayoutList() {
               </thead>
               <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
                 {rows.map((r) => (
-                  <tr key={r.id} className="hover:bg-gray-50 dark:hover:bg-gray-800/60">
+                  <tr key={r.id} onClick={rowClick(() => router.push(`/panneaux/${r.id}`))} className={`hover:bg-teal-50 dark:hover:bg-teal-900/20 ${ROW_CLICK_CLASS}`}>
                     <td className="px-3 py-2">
                       <Link href={`/panneaux/${r.id}`} className="font-semibold text-teal-700 dark:text-teal-300 hover:underline inline-flex items-center min-h-[44px]">{r.name}</Link>
                       {meta(r) && <div className="text-xs text-gray-500 dark:text-gray-400">{meta(r)}</div>}
@@ -288,7 +290,7 @@ export default function PanelLayoutList() {
           {/* Étroit */}
           <div className="md:hidden space-y-3">
             {rows.map((r) => (
-              <div key={r.id} className="border border-gray-200 dark:border-gray-700 rounded-lg p-3">
+              <div key={r.id} onClick={rowClick(() => router.push(`/panneaux/${r.id}`))} className={`border border-gray-200 dark:border-gray-700 rounded-lg p-3 active:bg-teal-50 dark:active:bg-teal-900/20 ${ROW_CLICK_CLASS}`}>
                 <div className="flex items-start justify-between gap-2">
                   <Link href={`/panneaux/${r.id}`} className="font-semibold text-teal-700 dark:text-teal-300 min-h-[44px] inline-flex items-center">{r.name}</Link>
                   <StatusBadge status={r.status} />

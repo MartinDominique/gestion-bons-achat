@@ -3185,6 +3185,24 @@ UTC du serveur, et uniquement par la couleur.
 - Vérifié dans Chromium à 390 px et 1280 px (aucun défilement horizontal). Non vérifiable ici: le rendu réel du mode
   sombre Gmail → à confirmer sur le prochain courriel du matin. Aucune migration requise
 
+### 2026-12-04 - ~~Uniformisation des listes: clic sur la ligne = ouvrir~~ ✅ COMPLETE (2026-12-04)
+**Demande (Martin):** dans tous les modules, pouvoir cliquer n'importe où sur une ligne pour l'ouvrir (comme les BA,
+les Soumissions et l'Inventaire), au lieu de viser un petit bouton « crayon » ou « oeil ».
+
+**Implementation completee (2026-12-04):**
+- `lib/utils/rowClick.js` (nouveau) - `rowClick(fn)` + `ROW_CLICK_CLASS`: le clic ouvre la ligne, SAUF s'il tombe sur un
+  bouton, un lien, un sélecteur ou un champ de la ligne (Poubelle, Réception, Statut, courriel...) ou s'il termine une
+  sélection de texte
+- `components/notes/NoteCard.js` v1.2.0 - carte = ouvrir la note (case « complétée », N° de document, Poubelle inchangés)
+- `components/SupplierPurchaseManager.js` v1.5.0 - tableau desktop des AF (les cartes mobile l'avaient déjà)
+- `components/SupplierPurchaseForms.js` v1.14.0 - liste des fournisseurs
+- `components/panel/PanelLayoutList.js` v1.1.0 - tableau + cartes des dispositions
+- `app/bons-travail/page.js` v2.9.0 - tableau desktop BT/BL (les cartes mobile l'avaient déjà)
+- `components/invoices/InvoiceManager.js` v2.10.0 - « À facturer » (→ fiche de facturation) et « Factures » (→ la facture)
+- `components/ClientManager.js` v1.2.0 - carte client = ouvrir la fiche
+- Les boutons existants (Modifier, Voir, Supprimer, Réception...) sont tous conservés. Non touché: « À Commander »
+  (liste à cases à cocher, rien à « ouvrir »). Aucune migration requise
+
 ---
 
 *Document genere le 2026-02-05, mis a jour le 2026-12-04 par Claude AI*
