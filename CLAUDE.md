@@ -479,6 +479,7 @@ const total = subtotal + tps + tvq;
 /api/panel-layouts/[id]/materials     → Panneau virtuel: matériel de la soumission liée (GET lignes + fiches / POST plusieurs fiches + résumé d'import recalculé)
 /api/panel-specs/photo                 → Panneau virtuel: 2 photos par fiche (POST multipart / DELETE), bucket privé panel-photos
 /api/health                            → Ping base de données (ok/slow/down + latence) — voyant BD de la navigation
+/api/send-daily-report                 → Rapport quotidien des AF en cours par courriel (cron Vercel 8 h, GET/POST) — gabarit dans lib/services/daily-purchase-report.js
 /api/cron/backup                       → Backup quotidien
 ```
 
@@ -488,6 +489,7 @@ lib/services/email-service.js       → Génération PDF + envoi email (BT + BL 
 lib/services/pdf-common.js          → En-tête/footer PDF standardisé
 lib/services/client-signature.js    → Gestion signatures (BT + BL)
 lib/services/statement-data.js      → État de compte à une date donnée (as_of), partagé écran/PDF/courriel
+lib/services/daily-purchase-report.js → Rapport quotidien des achats (HTML courriel Gmail mobile + desktop, alertes 🔴/🟠 en texte, date du Québec) — tests: npm test
 lib/services/billing-group.js       → Compte payeur commun: fiches client regroupées pour l'état de compte (loadBillingMap)
 lib/services/statistics-data.js     → Statistiques opérationnelles: revenu/coût par BT/BL (facture liée si elle existe, sinon estimation M.O. + déplacements + matériaux), coûtant par code, soumissions à part
 lib/services/invoice-inventory.js   → Sync inventaire ↔ facture (delta = facturé − BT/BL − déjà appliqué, mouvements 'invoice', idempotent) + déduction « Varia » (mouvements 'deduction', réf. N° BT/BL)
@@ -1430,6 +1432,10 @@ CRON_SECRET                   # Auth pour cron jobs
      Reste: vérification visuelle sur tablette
 
 ### Bugs connus (corrigés)
+- ~~Rapport quotidien des achats: illisible sur Gmail mobile (aucune couleur rouge/orange, police et étiquettes trop grandes, textes collés)~~ → Corrigé (2026-12-04)
+  - Causes: la règle `.mobile-card-item { background: white !important }` du `<style>` écrasait le fond rouge/orange en ligne des cartes (le mode sombre Gmail les rendait noires); colonnes en `display: flex`, ignoré par Gmail.
+  - Correctif: `lib/services/daily-purchase-report.js` (nouveau, testé) + `send-daily-report/route.js` v1.3.0 — cartes compactes en `<table>`, alerte en **texte + emoji** (🔴 Retard n j / Aujourd'hui, 🟠 Demain), date du Québec, alertes dans l'objet du courriel.
+  - **Règle courriel:** jamais de `display: flex` ni de `!important` de fond dans un gabarit de courriel; une alerte ne repose jamais sur la couleur seule (mode sombre).
 - ~~AF: mauvais contact/courriel sur le PDF quand un autre contact que le principal est coché + cases « Destinataire(s) courriel » oubliées à la réouverture~~ → Corrigé (2026-11-25)
   - Causes: les cases cochées n'étaient qu'un état local (jamais enregistré) → retour au contact principal à chaque réouverture, donc PDF réimprimé avec le principal; et avec plusieurs contacts cochés, le PDF (v1.8.1) n'imprimait que le 1er (le principal s'il restait coché).
   - Correctif: `supabase/migrations/20261125_add_recipient_emails_to_supplier_purchases.sql` (colonne `supplier_purchases.recipient_emails` JSONB, NULL = principal); `SupplierPurchaseForms.js` v1.11.0 (cases lues/écrites dans `purchaseForm.recipient_emails`; PDF: tous les contacts cochés imprimés), `SupplierPurchaseHooks.js` v1.3.0 (2 chemins de sauvegarde), `SupplierPurchaseServices.js` v2.5.0 (PDF multi-contacts + sauvegarde tolérante si la colonne manque).
