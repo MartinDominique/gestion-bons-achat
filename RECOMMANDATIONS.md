@@ -3160,4 +3160,31 @@ Besoin (Martin): en classant des produits au milieu de la liste, il fallait remo
 
 ---
 
-*Document genere le 2026-02-05, mis a jour le 2026-12-03 par Claude AI*
+### 2026-12-04 - ~~Rapport quotidien des achats: illisible sur Gmail mobile (couleurs absentes, police trop grande)~~ ✅ CORRIGÉ (2026-12-04)
+Symptôme (Martin, capture Gmail Android en mode sombre): aucune carte rouge/orange, étiquettes en majuscules répétées
+pour chaque champ (8 lignes d'étiquettes + 8 de valeurs par commande), textes collés (« Multi-ExcelN/A »,
+« DATE CRÉATIONDATE PRÉVUE »). Sur desktop le tableau était correct.
+
+Causes: (1) la règle CSS `.mobile-card-item { background: white !important }` (bloc `<style>` du courriel) écrasait
+le fond rouge/orange mis en ligne sur la carte → carte blanche, rendue noire par le mode sombre; (2) colonnes en
+`display: flex`, que Gmail ignore → les deux cellules s'écrivaient l'une contre l'autre; (3) alerte calculée à l'heure
+UTC du serveur, et uniquement par la couleur.
+
+**Implementation completee (2026-12-04):**
+- `lib/services/daily-purchase-report.js` (nouveau, CommonJS, pur) — gabarit HTML du courriel. Mobile: cartes compactes
+  bâties en `<table>` (3 lignes par commande, police 13 px, aucune étiquette répétée: `🔴 N° · Fournisseur  Montant` /
+  `Client · PO` / `Prévue date · Retard n j · Statut · créée date`). Desktop (≥ 601 px): tableau comme avant, plus
+  l'indicateur dans « Date prévue ». L'alerte est toujours écrite en **texte + emoji** (🔴 Retard 13 j / Aujourd'hui,
+  🟠 Demain): le mode sombre de Gmail peut altérer les fonds, pas le texte ni les emojis. Alertes calculées à la date du
+  Québec (`America/Toronto`). Résumé des alertes dans l'en-tête. Mobile d'abord: cartes visibles par défaut, tableau caché
+  en ligne (un client sans `<style>` voit seulement les cartes). Noms échappés (HTML)
+- `lib/services/daily-purchase-report.test.js` (nouveau) — 15 tests Vitest (alertes, fuseau, objet, HTML sans flex)
+- `app/api/send-daily-report/route.js` v1.3.0 — utilise le service; objet du courriel avec les alertes en premier
+  (« 🔴 2 à livrer/en retard · 🟠 1 demain · 8 achat(s) en cours — Rapport quotidien »), car l'objet est tronqué sur
+  cellulaire; sans alerte, objet inchangé
+- Vérifié dans Chromium à 390 px et 1280 px (aucun défilement horizontal). Non vérifiable ici: le rendu réel du mode
+  sombre Gmail → à confirmer sur le prochain courriel du matin. Aucune migration requise
+
+---
+
+*Document genere le 2026-02-05, mis a jour le 2026-12-04 par Claude AI*
