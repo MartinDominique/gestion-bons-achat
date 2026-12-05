@@ -1451,6 +1451,11 @@ CRON_SECRET                   # Auth pour cron jobs
     - `public/bg-hex-light.svg` / `bg-hex-dark.svg` (dessin original, tuile répétée) + `app/globals.css`
       (calque fixe `body::before`, écran seulement; clair en mode clair, sombre en mode sombre)
     - **Règle:** le fond vit sur `body::before` seulement; le contenu reste dans une carte opaque. Aucune migration
+    - **Suite (2026-12-05):** barre de titre (`theme-color`) qui suit le thème (`ThemeProvider.js` v1.1.0), navigation
+      en verre fumé + logo arrondi (`Navigation.js` v2.6.0), palette `gray` en variables CSS (`tailwind.config.js` +
+      `globals.css`): d'origine en clair, **gris neutres en sombre**. **Règles:** en mode sombre, toujours les classes
+      `gray-*` (jamais `slate-*` ni un bleu-marine en dur); un `backdrop-blur` se pose sur un calque enfant, jamais sur
+      un conteneur qui a des descendants `fixed`
 
 ### À faire (priorité utilisateur)
 6. **Statut soumissions** - Import partiel + changement auto "Acceptée" + ref croisée BA
