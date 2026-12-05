@@ -1872,3 +1872,9 @@ Si le curseur saute à la fin après chaque frappe, vérifier :
 1. Que le `<textarea>` n'est pas recréé à chaque render (éviter les composants inline)
 2. Utiliser `useCallback` sur le handler `onChange`
 3. En dernier recours, utiliser une ref pour sauvegarder/restaurer la position du curseur
+
+## Pull request et fusion (règle de Martin, 2026-12-05)
+- Une fois le travail terminé et poussé sur la branche, **toujours créer la PR** vers `main` sans attendre
+  que Martin la demande, et lui donner le lien.
+- Ensuite, **toujours demander à Martin s'il veut que Claude fasse la fusion (merge)**. Ne jamais fusionner
+  sans son accord explicite pour cette PR.
