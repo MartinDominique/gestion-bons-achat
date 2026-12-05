@@ -3,9 +3,12 @@
  * @description Envoi automatique du rapport quotidien des achats fournisseurs (AF en cours)
  *              par courriel (Resend). Le gabarit HTML vit dans
  *              lib/services/daily-purchase-report.js (pur, testé).
- * @version 1.3.0
- * @date 2026-12-04
+ * @version 1.3.1
+ * @date 2026-12-05
  * @changelog
+ *   1.3.1 - Fix build Vercel: import relatif au lieu de l'alias `@/` (aucun alias n'est
+ *           configuré dans ce projet → « Module not found », tous les déploiements
+ *           échouaient depuis la v1.3.0)
  *   1.3.0 - Courriel lisible sur Gmail mobile (demande Martin 2026-12-04): gabarit déplacé
  *           dans lib/services/daily-purchase-report.js. Corrige: (1) la règle CSS
  *           `.mobile-card-item { background: white !important }` écrasait le fond
@@ -24,7 +27,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { Resend } from 'resend';
 import { NextResponse } from 'next/server';
-import { buildDailyReportHtml, buildSubject } from '@/lib/services/daily-purchase-report';
+import { buildDailyReportHtml, buildSubject } from '../../../lib/services/daily-purchase-report';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL,
