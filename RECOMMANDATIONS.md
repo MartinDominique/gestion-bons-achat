@@ -3208,6 +3208,13 @@ puisque le clic sur la ligne fait la même chose: `NoteCard.js` v1.2.1, `Supplie
 `ClientManager.js` v1.2.1. Restent: Supprimer, Réception, Statut, PDF, Imprimer, Envoyer, État de compte, Dupliquer,
 Approuver, « Créer facture ». Règle ajoutée aux Standards de Code de CLAUDE.md (toute nouvelle liste)
 
+### 2026-12-05 - ~~Fond d'écran de l'application: hexagones en relief~~ ✅ COMPLETE (2026-12-05)
+**Implementation completee (2026-12-05):**
+- `public/bg-hex-dark.svg` + `public/bg-hex-light.svg` (nouveaux) - tuiles SVG originales (11 Ko chacune), hexagones en relief
+- `app/globals.css` - calque fixe `body::before` (écran seulement): tuile claire en mode clair, sombre en mode sombre,
+  voile d'éclairage en dégradé. Ne défile pas, n'ajoute aucune largeur, jamais à l'impression
+- Le contenu des pages reste dans sa carte blanche / gris foncé: lisibilité inchangée. Aucune migration
+
 ---
 
 *Document genere le 2026-02-05, mis a jour le 2026-12-05 par Claude AI*

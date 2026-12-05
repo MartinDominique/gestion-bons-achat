@@ -1447,6 +1447,11 @@ CRON_SECRET                   # Auth pour cron jobs
       BT/BL, Factures, Clients. « À Commander » laissé tel quel (décision Martin)
     - **Règle:** voir « Listes — clic sur la ligne = ouvrir » (Standards de Code)
 
+53. ~~**Fond d'écran de l'application (hexagones en relief)**~~ - ✅ COMPLÉTÉ (2026-12-05)
+    - `public/bg-hex-light.svg` / `bg-hex-dark.svg` (dessin original, tuile répétée) + `app/globals.css`
+      (calque fixe `body::before`, écran seulement; clair en mode clair, sombre en mode sombre)
+    - **Règle:** le fond vit sur `body::before` seulement; le contenu reste dans une carte opaque. Aucune migration
+
 ### À faire (priorité utilisateur)
 6. **Statut soumissions** - Import partiel + changement auto "Acceptée" + ref croisée BA
 7. **Bandeau alertes** - BA orphelins / AF reçus sans livraison (reste Phase 3)
