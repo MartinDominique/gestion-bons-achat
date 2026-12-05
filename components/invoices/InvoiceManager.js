@@ -9,9 +9,10 @@
  *              - Onglet "Rapports compta": ventes + paiements (PDF + envoi au comptable)
  *              - Onglet "Factures": pastille « Payée le … · Chèque #… » → fenêtre « Paiements »
  *                (date, mode, N° chèque/virement, note, factures réglées par le même paiement)
- * @version 2.10.0
- * @date 2026-12-04
+ * @version 2.10.1
+ * @date 2026-12-05
  * @changelog
+ *   2.10.1 - Retrait des boutons redondants avec le clic sur la ligne (oeil « Voir » de l'onglet Factures, desktop + mobile)
  *   2.10.0 - Uniformisation des listes: clic sur la ligne = ouvrir (À facturer → fiche de facturation, Factures → la facture), via lib/utils/rowClick.js; N° BT/BL, pastille de paiement, PDF, Imprimer, Envoyer, État de compte et Supprimer gardent leur action
  *   2.9.2 - Fenêtre « Paiements »: poubelle visible seulement si settings.allow_payment_delete_from_invoices
  *   2.9.1 - Cellulaire (< 640 px): la rangée des 4 onglets passe à la ligne (flex-wrap, 44 px) et
@@ -67,7 +68,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { Receipt, FileText, Truck, DollarSign, RefreshCw, CheckCircle, Send, Eye, Clock, Download, Printer, Package, Search, X, Wallet, BarChart3 } from 'lucide-react';
+import { Receipt, FileText, Truck, DollarSign, RefreshCw, CheckCircle, Send, Clock, Download, Printer, Package, Search, X, Wallet, BarChart3 } from 'lucide-react';
 import InvoiceEditor from './InvoiceEditor';
 import Toast from '../Toast';
 import StatementManager from './StatementManager';
@@ -1080,12 +1081,6 @@ export default function InvoiceManager() {
                         </div>
                         {renderPaymentChip(invoice, 'mt-1.5 min-h-[44px] w-full justify-start')}
                         <div className="flex gap-2 mt-2">
-                          <button
-                            onClick={() => handleViewInvoice(invoice)}
-                            className="flex-1 bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 py-1.5 rounded text-xs font-medium hover:bg-blue-200 dark:hover:bg-blue-900/50 transition-colors flex items-center justify-center gap-1"
-                          >
-                            <Eye className="w-3.5 h-3.5" /> Voir
-                          </button>
                           {invoice.pdf_url && (
                             <a
                               href={invoice.pdf_url}
@@ -1179,13 +1174,6 @@ export default function InvoiceManager() {
                             </td>
                             <td className="px-6 py-3 text-right">
                               <div className="flex items-center justify-end gap-1.5">
-                                <button
-                                  onClick={() => handleViewInvoice(invoice)}
-                                  className="bg-blue-100 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 p-2 rounded-lg hover:bg-blue-200 dark:hover:bg-blue-900/50 transition-colors"
-                                  title="Voir"
-                                >
-                                  <Eye className="w-4 h-4" />
-                                </button>
                                 {invoice.pdf_url && (
                                   <a
                                     href={invoice.pdf_url}

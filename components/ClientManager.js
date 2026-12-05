@@ -3,9 +3,10 @@
  * @description Gestionnaire de la liste des clients.
  *              - Affichage, recherche, création, modification et suppression de clients
  *              - Sections contacts (Principal, #2, Administration, Facturation) avec badges colorés
- * @version 1.2.0
- * @date 2026-12-04
+ * @version 1.2.1
+ * @date 2026-12-05
  * @changelog
+ *   1.2.1 - Retrait du bouton « Modifier », redondant avec le clic sur la carte
  *   1.2.0 - Uniformisation des listes: clic sur la carte = ouvrir la fiche client (lib/utils/rowClick.js); courriel, téléphone et « Supprimer » gardent leur action
  *   1.1.0 - Ajout du courriel de facturation (email_billing) dans l'aperçu de la carte client
  *   1.0.1 - Correction dark mode: fonds vert/mauve/bleu → gris neutre; en-tête bg-white
@@ -296,15 +297,6 @@ export default function ClientManager({ onClose }) {
                       
                       {/* Boutons actions responsive */}
                       <div className="flex flex-col sm:flex-row gap-2 sm:ml-4">
-                        <button
-                          onClick={() => {
-                            setEditingClient(client);
-                            setShowClientForm(true);
-                          }}
-                          className="w-full sm:w-auto px-3 py-2 bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200 rounded hover:bg-blue-200 dark:hover:bg-blue-800 text-sm font-medium"
-                        >
-                          Modifier
-                        </button>
                         <button
                           onClick={() => handleDeleteClient(client.id)}
                           className="w-full sm:w-auto px-3 py-2 bg-red-100 dark:bg-red-900 text-red-800 dark:text-red-200 rounded hover:bg-red-200 dark:hover:bg-red-800 text-sm font-medium"

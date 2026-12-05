@@ -3200,9 +3200,14 @@ les Soumissions et l'Inventaire), au lieu de viser un petit bouton « crayon » 
 - `app/bons-travail/page.js` v2.9.0 - tableau desktop BT/BL (les cartes mobile l'avaient déjà)
 - `components/invoices/InvoiceManager.js` v2.10.0 - « À facturer » (→ fiche de facturation) et « Factures » (→ la facture)
 - `components/ClientManager.js` v1.2.0 - carte client = ouvrir la fiche
-- Les boutons existants (Modifier, Voir, Supprimer, Réception...) sont tous conservés. Non touché: « À Commander »
-  (liste à cases à cocher, rien à « ouvrir »). Aucune migration requise
+- Non touché: « À Commander » (liste à cases à cocher, rien à « ouvrir »; décision Martin 2026-12-05). Aucune migration
+
+**Suite (2026-12-05) - boutons redondants retirés (décision Martin):** crayon / oeil / « Modifier » enlevés des lignes,
+puisque le clic sur la ligne fait la même chose: `NoteCard.js` v1.2.1, `SupplierPurchaseManager.js` v1.5.1,
+`SupplierPurchaseForms.js` v1.14.1, `app/bons-travail/page.js` v2.9.1, `InvoiceManager.js` v2.10.1,
+`ClientManager.js` v1.2.1. Restent: Supprimer, Réception, Statut, PDF, Imprimer, Envoyer, État de compte, Dupliquer,
+Approuver, « Créer facture ». Règle ajoutée aux Standards de Code de CLAUDE.md (toute nouvelle liste)
 
 ---
 
-*Document genere le 2026-02-05, mis a jour le 2026-12-04 par Claude AI*
+*Document genere le 2026-02-05, mis a jour le 2026-12-05 par Claude AI*

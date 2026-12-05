@@ -4,9 +4,10 @@
  *              - Liste, création, modification, suppression des AF
  *              - Réception directe et réception AF
  *              - Gestion des adresses de livraison fournisseur
- * @version 1.5.0
- * @date 2026-12-04
+ * @version 1.5.1
+ * @date 2026-12-05
  * @changelog
+ *   1.5.1 - Retrait des boutons redondants avec le clic sur la ligne (crayon « Modifier », desktop + mobile)
  *   1.5.0 - Uniformisation des listes: clic sur la ligne = ouvrir (lib/utils/rowClick.js); les boutons de la ligne gardent leur action (tableau desktop; les cartes mobile l'avaient déjà)
  *   1.4.3 - Retrait de handleTestEmail (code mort). Fix: fermer « Importer depuis une Soumission » par le X ne vidait pas la sélection (deux fonctions non transmises)
  *   1.4.2 - Mode sombre (suite): bouton Réinitialiser, pastilles client / BA lié, boutons Modifier/Supprimer/Recevoir (desktop + mobile), ligne compteur des cartes mobile, pastille « Par défaut » des adresses
@@ -30,7 +31,7 @@ import React, { useState } from 'react';
 import SupplierReceiptModal from './SupplierReceiptModal';
 import DirectReceiptModal from './DirectReceiptModal';
 import {
-  MoreVertical, Edit, Trash2, Search, Plus, ShoppingCart, Building2, Calendar, Truck, PackagePlus
+  MoreVertical, Trash2, Search, Plus, ShoppingCart, Building2, Calendar, Truck, PackagePlus
 } from 'lucide-react';
 
 // Imports des autres fichiers
@@ -733,13 +734,6 @@ export default function SupplierPurchaseManager() {
                     <td className="px-2 py-4 text-center whitespace-nowrap">
                       <div className="flex justify-center space-x-1">
                         <button
-                          onClick={() => handleEditPurchase(purchase)}
-                          className="bg-orange-100 dark:bg-orange-900/40 text-orange-700 dark:text-orange-300 hover:bg-orange-200 dark:hover:bg-orange-900/60 p-2 rounded-lg"
-                          title="Modifier"
-                        >
-                          <Edit className="w-4 h-4" />
-                        </button>
-                        <button
                           onClick={() => handleDeletePurchase(purchase.id)}
                           className="bg-red-100 dark:bg-red-900/40 text-red-700 dark:text-red-300 hover:bg-red-200 dark:hover:bg-red-900/60 p-2 rounded-lg"
                           title="Supprimer"
@@ -844,13 +838,6 @@ export default function SupplierPurchaseManager() {
                       onClick={(e) => e.stopPropagation()}
                       className="flex gap-1 flex-shrink-0"
                     >
-                      <button
-                        onClick={() => handleEditPurchase(purchase)}
-                        className="bg-orange-100 dark:bg-orange-900/40 text-orange-700 dark:text-orange-300 hover:bg-orange-200 dark:hover:bg-orange-900/60 p-1.5 rounded"
-                        title="Modifier"
-                      >
-                        <Edit className="w-4 h-4" />
-                      </button>
                       <button
                         onClick={() => handleDeletePurchase(purchase.id)}
                         className="bg-red-100 dark:bg-red-900/40 text-red-700 dark:text-red-300 hover:bg-red-200 dark:hover:bg-red-900/60 p-1.5 rounded"

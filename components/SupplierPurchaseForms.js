@@ -8,9 +8,10 @@
  *              - PriceUpdateModal: modal mise à jour prix
  *              - SupplierFormModal: formulaire fournisseur (dialog)
  *              - QuickSupplierModal: formulaire rapide fournisseur
- * @version 1.14.0
- * @date 2026-12-04
+ * @version 1.14.1
+ * @date 2026-12-05
  * @changelog
+ *   1.14.1 - Retrait des boutons redondants avec le clic sur la ligne (« Modifier » de la liste des fournisseurs)
  *   1.14.0 - Liste des fournisseurs: clic sur la ligne = ouvrir la fiche (lib/utils/rowClick.js); « Supprimer » garde son action
  *   1.13.0 - Quantité: décimales permises selon l'unité de la ligne (M, Pi, Kg...), entier pour « Un »
  *   1.13.0 - Fenêtre « Nouveau produit » commune (components/inventory/NewProductModal.js): catégorie et marque demandées, coûtant CAD/USD, vendant, « Tenu en stock »; l'ancienne fenêtre locale est retirée
@@ -1578,12 +1579,6 @@ export const SupplierModal = ({
                       </div>
                     </div>
                     <div className="flex gap-2 ml-4">
-                      <button
-                        onClick={openSupplierEdit}
-                        className="px-3 py-2 bg-blue-100 dark:bg-blue-900/40 text-blue-800 dark:text-blue-200 rounded hover:bg-blue-200 dark:hover:bg-blue-900/60"
-                      >
-                        Modifier
-                      </button>
                       <button
                         onClick={() => handleDeleteSupplier(supplier.id)}
                         className="px-3 py-2 bg-red-100 dark:bg-red-900/40 text-red-800 dark:text-red-200 rounded hover:bg-red-200 dark:hover:bg-red-900/60"

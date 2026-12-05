@@ -6,9 +6,10 @@
  *              - Actions: modifier, supprimer, envoyer
  *              - Statistiques combinées
  *              - Badge BO et indicateur BL de suivi
- * @version 2.9.0
- * @date 2026-12-04
+ * @version 2.9.1
+ * @date 2026-12-05
  * @changelog
+ *   2.9.1 - Retrait des boutons redondants avec le clic sur la ligne (oeil « Voir » et crayon « Modifier » du tableau desktop)
  *   2.9.0 - Uniformisation des listes: clic sur la ligne = ouvrir (lib/utils/rowClick.js); les boutons de la ligne gardent leur action (tableau desktop; les cartes mobile l'avaient déjà)
  *   2.8.0 - Indicateur facture: pastille violette + mention « Varia » (BT/BL fermé par déduction,
  *           invoice_id = -2, aucune facture créée); libellés centralisés (lib/constants/deduction)
@@ -31,7 +32,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Plus, Calendar, Clock, User, FileText, Edit, Trash2, Send, Eye, Search, Truck, Package, DollarSign } from 'lucide-react';
+import { Plus, Calendar, Clock, User, FileText, Trash2, Send, Search, Truck, Package, DollarSign } from 'lucide-react';
 import ConnectionStatus from '../../components/ConnectionStatus';
 import { invoiceIndicator, isDeduction, DEDUCTION_LABEL } from '../../lib/constants/deduction';
 import { rowClick, ROW_CLICK_CLASS } from '../../lib/utils/rowClick';
@@ -386,7 +387,6 @@ export default function BonsTravailPage() {
     return labels[status] || status;
   };
 
-  const canEdit = (status) => ['draft', 'in_progress'].includes(status);
   const canDelete = (status) => ['draft'].includes(status);
 
   const getSearchPlaceholder = () => {
@@ -835,23 +835,6 @@ export default function BonsTravailPage() {
                           </td>
                           <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                             <div className="flex items-center justify-end space-x-2">
-                              <button
-                                onClick={() => handleEdit(item)}
-                                className="bg-blue-100 dark:bg-blue-900/40 text-blue-600 dark:text-blue-400 hover:bg-blue-200 dark:hover:bg-blue-900/60 hover:text-blue-700 p-2 rounded-lg transition-all duration-200"
-                                title="Voir details"
-                              >
-                                <Eye size={16} />
-                              </button>
-                              {canEdit(item.status) && (
-                                <button
-                                  onClick={() => handleEdit(item)}
-                                  className="bg-green-100 dark:bg-green-900/40 text-green-600 dark:text-green-400 hover:bg-green-200 dark:hover:bg-green-900/60 hover:text-green-700 p-2 rounded-lg transition-all duration-200"
-                                  title="Modifier"
-                                  disabled={actionLoading[key]}
-                                >
-                                  <Edit size={16} />
-                                </button>
-                              )}
                               {canDelete(item.status) && (
                                 <button
                                   onClick={(e) => { e.stopPropagation(); handleDelete(item); }}

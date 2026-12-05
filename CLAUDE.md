@@ -316,6 +316,24 @@ Tous les champs `<input>` et `<textarea>` DOIVENT avoir les attributs approprié
 **Note:** Les champs `type="number"`, `type="email"`, `type="tel"`, `type="password"` sont toujours CODE/REFERENCE.
 Les champs `type="date"`, `type="time"`, `type="checkbox"`, `type="radio"`, `type="file"`, `readOnly` sont exemptés.
 
+### Listes — clic sur la ligne = ouvrir (OBLIGATOIRE)
+
+Dans toute liste (tableau desktop ou cartes mobile), un clic/tap n'importe où sur la ligne ouvre l'élément
+(voir, modifier ou créer selon le module). Règle de Martin (2026-12-05), valable pour toute nouvelle page
+et toute modification d'une liste existante.
+
+```javascript
+import { rowClick, ROW_CLICK_CLASS } from '@/lib/utils/rowClick';
+
+<tr onClick={rowClick(() => ouvrir(item))} className={`... ${ROW_CLICK_CLASS}`}>
+```
+
+- `rowClick()` ignore déjà les boutons, liens, sélecteurs et champs de la ligne (Poubelle, Réception, Statut...):
+  ne pas écrire de `stopPropagation` bouton par bouton. Zone sans contrôle natif à exclure: `data-no-row-click`.
+- **Pas de bouton « crayon », « oeil » ou « Modifier »** sur la ligne: il ferait double emploi avec le clic.
+  On garde seulement les actions qui font AUTRE chose (Supprimer, Réception, Envoyer, PDF, Dupliquer...).
+- Exception: une liste à cases à cocher sans rien à « ouvrir » (ex. « À Commander ») reste telle quelle.
+
 ### Routes API GET — `force-dynamic` OBLIGATOIRE
 
 En Next.js 14, une route `app/api/**/route.js` dont le `GET()` n'utilise ni `request`, ni `cookies()`,
@@ -1425,8 +1443,9 @@ CRON_SECRET                   # Auth pour cron jobs
     - `lib/utils/rowClick.js` (nouveau): `rowClick(fn)` + `ROW_CLICK_CLASS`. Appliqué à Notes, AF (+ fournisseurs),
       Panneaux, BT/BL, Facturation (À facturer + Factures), Clients; BA, Soumissions, Inventaire, État de compte
       l'avaient déjà
-    - **Règle:** toute nouvelle liste ouvre sa ligne au clic via `rowClick()`; ne pas écrire de `stopPropagation`
-      bouton par bouton (le helper ignore déjà boutons, liens, sélecteurs, champs et `data-no-row-click`)
+    - **Suite (2026-12-05):** boutons redondants retirés (crayon / oeil / « Modifier ») dans Notes, AF, fournisseurs,
+      BT/BL, Factures, Clients. « À Commander » laissé tel quel (décision Martin)
+    - **Règle:** voir « Listes — clic sur la ligne = ouvrir » (Standards de Code)
 
 ### À faire (priorité utilisateur)
 6. **Statut soumissions** - Import partiel + changement auto "Acceptée" + ref croisée BA
