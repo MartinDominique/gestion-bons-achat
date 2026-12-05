@@ -6,9 +6,11 @@
  *              - Badge projet cliquable (ouvre le SplitView: BT/BL/BA/Soumission)
  *              - Badge client (si la note est associée à un client)
  *              - Boutons Éditer / Supprimer (suppression avec confirmation)
- * @version 1.1.0
- * @date 2026-06-09
+ * @version 1.2.1
+ * @date 2026-12-05
  * @changelog
+ *   1.2.1 - Retrait des boutons redondants avec le clic sur la ligne (crayon « Éditer »)
+ *   1.2.0 - Uniformisation des listes: clic sur la ligne = ouvrir la note pour la modifier (lib/utils/rowClick.js); les boutons de la ligne gardent leur action
  *   1.1.0 - Affichage du client associé à la note (badge)
  *   1.0.0 - Version initiale (Système de Notes MVP)
  */
@@ -16,7 +18,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Check, Pencil, Trash2, Calendar, Loader2, StickyNote, User } from 'lucide-react';
+import { Check, Trash2, Calendar, Loader2, StickyNote, User } from 'lucide-react';
 import ReferenceLink from '../SplitView/ReferenceLink';
 import {
   getUrgency,
@@ -26,6 +28,7 @@ import {
   projectToReferenceLink,
   PROJECT_TYPE_SHORT,
 } from '../../lib/utils/notes';
+import { rowClick, ROW_CLICK_CLASS } from '../../lib/utils/rowClick';
 
 export default function NoteCard({ note, onToggleComplete, onEdit, onDelete }) {
   const [busy, setBusy] = useState(false);
@@ -55,7 +58,9 @@ export default function NoteCard({ note, onToggleComplete, onEdit, onDelete }) {
 
   return (
     <div
-      className={`rounded-lg border p-4 transition-colors ${urgencyCardClasses(urgency)}`}
+      onClick={rowClick(() => { if (!busy && !confirmDelete) onEdit(note); })}
+      title="Ouvrir la note"
+      className={`rounded-lg border p-4 transition-colors hover:shadow-md ${ROW_CLICK_CLASS} ${urgencyCardClasses(urgency)}`}
     >
       <div className="flex items-start gap-3">
         {/* Checkbox complété (touch target 44px) */}
@@ -138,16 +143,6 @@ export default function NoteCard({ note, onToggleComplete, onEdit, onDelete }) {
         <div className="flex-shrink-0 flex items-center gap-1">
           <button
             type="button"
-            onClick={() => onEdit(note)}
-            disabled={busy}
-            aria-label="Éditer"
-            title="Éditer"
-            className="w-11 h-11 flex items-center justify-center rounded-lg text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700 hover:text-gray-700 dark:hover:text-gray-200 transition-colors disabled:opacity-50"
-          >
-            <Pencil className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
             onClick={() => setConfirmDelete(true)}
             disabled={busy}
             aria-label="Supprimer"
@@ -161,7 +156,7 @@ export default function NoteCard({ note, onToggleComplete, onEdit, onDelete }) {
 
       {/* Confirmation de suppression (action destructive) */}
       {confirmDelete && (
-        <div className="mt-3 p-3 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800">
+        <div data-no-row-click className="mt-3 p-3 rounded-lg bg-red-50 cursor-default dark:bg-red-900/20 border border-red-200 dark:border-red-800">
           <p className="text-sm text-red-800 dark:text-red-200 mb-2">
             Supprimer définitivement cette note ?
           </p>

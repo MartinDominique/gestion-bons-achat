@@ -3185,6 +3185,29 @@ UTC du serveur, et uniquement par la couleur.
 - Vérifié dans Chromium à 390 px et 1280 px (aucun défilement horizontal). Non vérifiable ici: le rendu réel du mode
   sombre Gmail → à confirmer sur le prochain courriel du matin. Aucune migration requise
 
+### 2026-12-04 - ~~Uniformisation des listes: clic sur la ligne = ouvrir~~ ✅ COMPLETE (2026-12-04)
+**Demande (Martin):** dans tous les modules, pouvoir cliquer n'importe où sur une ligne pour l'ouvrir (comme les BA,
+les Soumissions et l'Inventaire), au lieu de viser un petit bouton « crayon » ou « oeil ».
+
+**Implementation completee (2026-12-04):**
+- `lib/utils/rowClick.js` (nouveau) - `rowClick(fn)` + `ROW_CLICK_CLASS`: le clic ouvre la ligne, SAUF s'il tombe sur un
+  bouton, un lien, un sélecteur ou un champ de la ligne (Poubelle, Réception, Statut, courriel...) ou s'il termine une
+  sélection de texte
+- `components/notes/NoteCard.js` v1.2.0 - carte = ouvrir la note (case « complétée », N° de document, Poubelle inchangés)
+- `components/SupplierPurchaseManager.js` v1.5.0 - tableau desktop des AF (les cartes mobile l'avaient déjà)
+- `components/SupplierPurchaseForms.js` v1.14.0 - liste des fournisseurs
+- `components/panel/PanelLayoutList.js` v1.1.0 - tableau + cartes des dispositions
+- `app/bons-travail/page.js` v2.9.0 - tableau desktop BT/BL (les cartes mobile l'avaient déjà)
+- `components/invoices/InvoiceManager.js` v2.10.0 - « À facturer » (→ fiche de facturation) et « Factures » (→ la facture)
+- `components/ClientManager.js` v1.2.0 - carte client = ouvrir la fiche
+- Non touché: « À Commander » (liste à cases à cocher, rien à « ouvrir »; décision Martin 2026-12-05). Aucune migration
+
+**Suite (2026-12-05) - boutons redondants retirés (décision Martin):** crayon / oeil / « Modifier » enlevés des lignes,
+puisque le clic sur la ligne fait la même chose: `NoteCard.js` v1.2.1, `SupplierPurchaseManager.js` v1.5.1,
+`SupplierPurchaseForms.js` v1.14.1, `app/bons-travail/page.js` v2.9.1, `InvoiceManager.js` v2.10.1,
+`ClientManager.js` v1.2.1. Restent: Supprimer, Réception, Statut, PDF, Imprimer, Envoyer, État de compte, Dupliquer,
+Approuver, « Créer facture ». Règle ajoutée aux Standards de Code de CLAUDE.md (toute nouvelle liste)
+
 ---
 
-*Document genere le 2026-02-05, mis a jour le 2026-12-04 par Claude AI*
+*Document genere le 2026-02-05, mis a jour le 2026-12-05 par Claude AI*

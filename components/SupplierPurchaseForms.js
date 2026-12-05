@@ -8,9 +8,11 @@
  *              - PriceUpdateModal: modal mise à jour prix
  *              - SupplierFormModal: formulaire fournisseur (dialog)
  *              - QuickSupplierModal: formulaire rapide fournisseur
- * @version 1.13.0
- * @date 2026-11-29
+ * @version 1.14.1
+ * @date 2026-12-05
  * @changelog
+ *   1.14.1 - Retrait des boutons redondants avec le clic sur la ligne (« Modifier » de la liste des fournisseurs)
+ *   1.14.0 - Liste des fournisseurs: clic sur la ligne = ouvrir la fiche (lib/utils/rowClick.js); « Supprimer » garde son action
  *   1.13.0 - Quantité: décimales permises selon l'unité de la ligne (M, Pi, Kg...), entier pour « Un »
  *   1.13.0 - Fenêtre « Nouveau produit » commune (components/inventory/NewProductModal.js): catégorie et marque demandées, coûtant CAD/USD, vendant, « Tenu en stock »; l'ancienne fenêtre locale est retirée
  *   1.12.0 - Bouton et fenêtre « Nouveau produit » (remplace « Produit non-inventaire »)
@@ -68,6 +70,7 @@ import AssociatedItemsButton from './associations/AssociatedItemsButton';
 import NewProductModal from './inventory/NewProductModal';
 import { allowsDecimals, parseQuantity, quantityStep } from '../lib/utils/quantity';
 
+import { rowClick, ROW_CLICK_CLASS } from '../lib/utils/rowClick';
 import { 
   CARRIERS,
   PURCHASE_STATUSES,
@@ -1533,8 +1536,29 @@ export const SupplierModal = ({
             </div>
           ) : (
             <div className="space-y-4">
-              {suppliers.map((supplier) => (
-                <div key={supplier.id} className="border dark:border-gray-700 rounded-lg p-4 hover:bg-gray-50 dark:hover:bg-gray-800">
+              {suppliers.map((supplier) => {
+                const openSupplierEdit = () => {
+                  setEditingSupplier(supplier);
+                  setSupplierForm({
+                    ...supplier,
+                    contact_name_2: supplier.contact_name_2 || '',
+                    email_2: supplier.email_2 || '',
+                    phone_2: supplier.phone_2 || '',
+                    contact_name_3: supplier.contact_name_3 || '',
+                    email_3: supplier.email_3 || '',
+                    phone_3: supplier.phone_3 || '',
+                    preferred_english: supplier.preferred_english || false,
+                    tax_id: supplier.tax_id || '',
+                    tax_exempt: supplier.tax_exempt || false
+                  });
+                  document.getElementById('supplier-form-modal').showModal();
+                };
+                return (
+                <div
+                  key={supplier.id}
+                  onClick={rowClick(openSupplierEdit)}
+                  className={`border dark:border-gray-700 rounded-lg p-4 hover:bg-gray-50 dark:hover:bg-gray-800 ${ROW_CLICK_CLASS}`}
+                >
                   <div className="flex justify-between">
                     <div className="flex-1">
                       <h3 className="font-semibold text-lg dark:text-gray-100">{supplier.company_name}</h3>
@@ -1556,27 +1580,6 @@ export const SupplierModal = ({
                     </div>
                     <div className="flex gap-2 ml-4">
                       <button
-                        onClick={() => {
-                          setEditingSupplier(supplier);
-                          setSupplierForm({
-                            ...supplier,
-                            contact_name_2: supplier.contact_name_2 || '',
-                            email_2: supplier.email_2 || '',
-                            phone_2: supplier.phone_2 || '',
-                            contact_name_3: supplier.contact_name_3 || '',
-                            email_3: supplier.email_3 || '',
-                            phone_3: supplier.phone_3 || '',
-                            preferred_english: supplier.preferred_english || false,
-                            tax_id: supplier.tax_id || '',
-                            tax_exempt: supplier.tax_exempt || false
-                          });
-                          document.getElementById('supplier-form-modal').showModal();
-                        }}
-                        className="px-3 py-2 bg-blue-100 dark:bg-blue-900/40 text-blue-800 dark:text-blue-200 rounded hover:bg-blue-200 dark:hover:bg-blue-900/60"
-                      >
-                        Modifier
-                      </button>
-                      <button
                         onClick={() => handleDeleteSupplier(supplier.id)}
                         className="px-3 py-2 bg-red-100 dark:bg-red-900/40 text-red-800 dark:text-red-200 rounded hover:bg-red-200 dark:hover:bg-red-900/60"
                       >
@@ -1585,7 +1588,8 @@ export const SupplierModal = ({
                     </div>
                   </div>
                 </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>
