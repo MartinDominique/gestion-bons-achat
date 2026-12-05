@@ -323,7 +323,7 @@ Dans toute liste (tableau desktop ou cartes mobile), un clic/tap n'importe où s
 et toute modification d'une liste existante.
 
 ```javascript
-import { rowClick, ROW_CLICK_CLASS } from '@/lib/utils/rowClick';
+import { rowClick, ROW_CLICK_CLASS } from '../lib/utils/rowClick';   // chemin RELATIF (pas d'alias @/)
 
 <tr onClick={rowClick(() => ouvrir(item))} className={`... ${ROW_CLICK_CLASS}`}>
 ```
@@ -1458,6 +1458,9 @@ CRON_SECRET                   # Auth pour cron jobs
      Reste: vérification visuelle sur tablette
 
 ### Bugs connus (corrigés)
+- ~~Tous les déploiements Vercel en erreur (~13 s) depuis la PR 215~~ → Corrigé (2026-12-05)
+  - Cause: `send-daily-report/route.js` v1.3.0 importait `@/lib/services/daily-purchase-report`; aucun alias `@/` dans ce projet → « Module not found ». La production est restée sur la version précédente.
+  - Correctif: import relatif (`route.js` v1.3.1). **Règle:** imports relatifs seulement + `next build` avant de pousser (voir Patterns de Code).
 - ~~Rapport quotidien des achats: illisible sur Gmail mobile (aucune couleur rouge/orange, police et étiquettes trop grandes, textes collés)~~ → Corrigé (2026-12-04)
   - Causes: la règle `.mobile-card-item { background: white !important }` du `<style>` écrasait le fond rouge/orange en ligne des cartes (le mode sombre Gmail les rendait noires); colonnes en `display: flex`, ignoré par Gmail.
   - Correctif: `lib/services/daily-purchase-report.js` (nouveau, testé) + `send-daily-report/route.js` v1.3.0 — cartes compactes en `<table>`, alerte en **texte + emoji** (🔴 Retard n j / Aujourd'hui, 🟠 Demain), date du Québec, alertes dans l'objet du courriel.
@@ -1655,9 +1658,14 @@ CRON_SECRET                   # Auth pour cron jobs
 
 ## Patterns de Code Fréquents
 
+**RÈGLE ABSOLUE — imports en chemin RELATIF:** ce projet n'a **aucun alias `@/`** (pas de `paths` dans
+`tsconfig.json`, pas de `jsconfig.json`). Un `import ... from '@/lib/...'` casse le build Vercel
+(« Module not found », déploiements en erreur du 4 au 5 déc. 2026). Toujours écrire `../../lib/...`.
+**Avant de pousser:** `npm ci && npx next build` doit passer (esbuild seul ne voit pas un import introuvable).
+
 ### Lecture Supabase (client)
 ```javascript
-import { supabase } from '@/lib/supabase';
+import { supabase } from '../lib/supabase';   // chemin relatif selon le fichier
 
 const { data, error } = await supabase
   .from('table_name')
@@ -1667,7 +1675,7 @@ const { data, error } = await supabase
 
 ### Lecture Supabase (server avec admin)
 ```javascript
-import { supabaseAdmin } from '@/lib/supabaseAdmin';
+import { supabaseAdmin } from '../../../lib/supabaseAdmin';   // chemin relatif selon le fichier
 
 const { data, error } = await supabaseAdmin
   .from('table_name')
@@ -1676,7 +1684,7 @@ const { data, error } = await supabaseAdmin
 
 ### Envoi email avec PDF
 ```javascript
-const { WorkOrderEmailService } = require('@/lib/services/email-service');
+const { WorkOrderEmailService } = require('../../../../lib/services/email-service');
 
 const emailService = new WorkOrderEmailService();
 await emailService.sendWorkOrderEmail(workOrder, { clientEmail: emails });
