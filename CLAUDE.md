@@ -1456,6 +1456,12 @@ CRON_SECRET                   # Auth pour cron jobs
       `globals.css`): d'origine en clair, **gris neutres en sombre**. **Règles:** en mode sombre, toujours les classes
       `gray-*` (jamais `slate-*` ni un bleu-marine en dur); un `backdrop-blur` se pose sur un calque enfant, jamais sur
       un conteneur qui a des descendants `fixed`
+    - **Pages semi-transparentes (2026-12-05):** carte de contenu `app-glass` (`ClientSplitViewWrapper.js` v2.2.0) +
+      règles `.app-glass` de `globals.css`: les pages de LISTE laissent voir les hexagones (utile sur tablette, où la carte
+      couvre l'écran); pages de saisie opaques (`OPAQUE_ROUTES`). `Navigation.js` v2.6.1: une seule ligne de 1024 à 1920 px,
+      noms complets ≥ 1800 px. **Règles:** une nouvelle page de saisie plein écran s'ajoute à `OPAQUE_ROUTES`; un élément
+      d'une liste qui doit rester opaque sans être `fixed` / `absolute` / `sticky` reçoit une de ces classes ou un fond autre
+      que `bg-white` / `gray-50` / `gray-100` / `dark:bg-gray-800|900|950`
 
 ### À faire (priorité utilisateur)
 6. **Statut soumissions** - Import partiel + changement auto "Acceptée" + ref croisée BA

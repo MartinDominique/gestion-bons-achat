@@ -8,9 +8,13 @@
  *                partir de 1700 px (avec « Se déconnecter » en texte), courriel dans l'infobulle
  *                du bouton; retour à la ligne en dernier recours. Mobile (< 640 px): logo et
  *                boutons compactés, « Se déconnecter » déplacé dans le menu « Plus ».
- * @version 2.6.0
+ * @version 2.6.1
  * @date 2026-12-05
  * @changelog
+ *   2.6.1 - Fix: à 1024 px, « Param. » tombait sur une 2e ligne depuis la v2.6.0 (logo plus large sans
+ *           sa marge négative). De 1024 à 1279 px: logo, icônes, texte et marges resserrés pour que les 10 modules
+ *           tiennent sur une ligne même avec les pastilles Notes et Achat. Noms complets à partir
+ *           de 1800 px (au lieu de 1700: avec deux pastilles à 2 chiffres, ça débordait à 1700-1720 px)
  *   2.6.0 - Look « hexagones »: barre en verre fumé (semi-transparente + flou, filet clair en bas),
  *           logo entier avec coins arrondis (plus de marge négative qui le coupait à gauche)
  *   2.5.0 - Module « Panneaux » (Panneau virtuel: dispositions de panneaux de contrôle) + route protégée /panneaux
@@ -224,7 +228,7 @@ return (
                   alt="Services TMT Logo"
                   width={315}
                   height={142}
-                  className="w-14 h-auto sm:w-20 md:w-28 lg:w-24 xl:w-32 rounded-xl object-contain shadow ring-1 ring-black/10 dark:ring-white/20"
+                  className="w-14 h-auto sm:w-20 md:w-28 lg:w-16 xl:w-24 rounded-xl object-contain shadow ring-1 ring-black/10 dark:ring-white/20"
                   priority
                 />
               </div>
@@ -237,7 +241,7 @@ return (
             {/* Navigation desktop (grand écran) */}
             {/* Libellés courts de lg à xl, complets à partir de 2xl; flex-wrap = filet de
                 sécurité (2 lignes plutôt qu'un défilement horizontal de la page) */}
-            <div className="hidden lg:flex lg:items-center lg:flex-wrap lg:justify-center gap-0.5 xl:gap-1 flex-1 min-w-0 mx-1 xl:mx-2">
+            <div className="hidden lg:flex lg:items-center lg:flex-wrap lg:justify-center gap-0 xl:gap-1 flex-1 min-w-0 mx-1 xl:mx-2">
               {pages.map(({ id, name, shortName, icon: Icon }) => {
                 const active = pathname.startsWith('/' + id);
                 return (
@@ -245,22 +249,22 @@ return (
                     key={id}
                     href={`/${id}`}
                     title={name}
-                    className={`relative flex items-center px-1.5 xl:px-2.5 min-[1700px]:px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors ${
+                    className={`relative flex items-center px-1 xl:px-2.5 min-[1800px]:px-3 py-2 rounded-lg text-[13px] xl:text-sm font-medium whitespace-nowrap transition-colors ${
                       active
                         ? 'bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 border-2 border-blue-300 dark:border-blue-700'
                         : 'text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-800'
                     }`}
                   >
-                    <Icon className="w-5 h-5 mr-1.5 flex-shrink-0" />
-                    <span className="min-[1700px]:hidden">{shortName}</span>
-                    <span className="hidden min-[1700px]:inline">{name}</span>
+                    <Icon className="w-4 h-4 mr-1 xl:w-5 xl:h-5 xl:mr-1.5 flex-shrink-0" />
+                    <span className="min-[1800px]:hidden">{shortName}</span>
+                    <span className="hidden min-[1800px]:inline">{name}</span>
                     {id === 'notes' && urgentNotes > 0 && (
-                      <span className="ml-2 inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-xs font-bold bg-red-600 text-white">
+                      <span className="ml-1 xl:ml-2 inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-xs font-bold bg-red-600 text-white">
                         {urgentNotes}
                       </span>
                     )}
                     {id === 'achat-materiels' && orderCount > 0 && (
-                      <span className="ml-2 inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-xs font-bold bg-orange-600 text-white">
+                      <span className="ml-1 xl:ml-2 inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-xs font-bold bg-orange-600 text-white">
                         {orderCount}
                       </span>
                     )}
@@ -271,25 +275,25 @@ return (
               <button
                 onClick={() => setShowClientManager(true)}
                 title="Gestion des Clients"
-                className="flex items-center px-1.5 xl:px-2.5 min-[1700px]:px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap text-green-600 dark:text-green-400 hover:text-green-900 dark:hover:text-green-300 hover:bg-green-100 dark:hover:bg-green-900/30 transition-colors"
+                className="flex items-center px-1 xl:px-2.5 min-[1800px]:px-3 py-2 rounded-lg text-[13px] xl:text-sm font-medium whitespace-nowrap text-green-600 dark:text-green-400 hover:text-green-900 dark:hover:text-green-300 hover:bg-green-100 dark:hover:bg-green-900/30 transition-colors"
               >
-                <Users className="w-5 h-5 mr-1.5 flex-shrink-0" />
-                <span className="min-[1700px]:hidden">Clients</span>
-                <span className="hidden min-[1700px]:inline">Gestion Clients</span>
+                <Users className="w-4 h-4 mr-1 xl:w-5 xl:h-5 xl:mr-1.5 flex-shrink-0" />
+                <span className="min-[1800px]:hidden">Clients</span>
+                <span className="hidden min-[1800px]:inline">Gestion Clients</span>
               </button>
 
               <Link
                 href="/parametres"
                 title="Paramètres"
-                className={`flex items-center px-1.5 xl:px-2.5 min-[1700px]:px-3 py-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors ${
+                className={`flex items-center px-1 xl:px-2.5 min-[1800px]:px-3 py-2 rounded-lg text-[13px] xl:text-sm font-medium whitespace-nowrap transition-colors ${
                   pathname.startsWith('/parametres')
                     ? 'bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 border-2 border-blue-300 dark:border-blue-700'
                     : 'text-gray-600 dark:text-gray-300 hover:text-gray-900 dark:hover:text-white hover:bg-gray-100 dark:hover:bg-gray-800'
                 }`}
               >
-                <Settings className="w-5 h-5 mr-1.5 flex-shrink-0" />
-                <span className="min-[1700px]:hidden">Param.</span>
-                <span className="hidden min-[1700px]:inline">Paramètres</span>
+                <Settings className="w-4 h-4 mr-1 xl:w-5 xl:h-5 xl:mr-1.5 flex-shrink-0" />
+                <span className="min-[1800px]:hidden">Param.</span>
+                <span className="hidden min-[1800px]:inline">Paramètres</span>
               </Link>
             </div>
 
@@ -359,8 +363,8 @@ return (
                     title={`Se déconnecter (${user.email})`}
                     className="flex items-center min-w-[44px] min-h-[44px] justify-center text-red-600 hover:text-red-800 transition-colors p-2 whitespace-nowrap"
                   >
-                    <LogOut className="w-5 h-5 min-[1700px]:w-4 min-[1700px]:h-4 min-[1700px]:mr-1" />
-                    <span className="hidden min-[1700px]:block text-sm">Se déconnecter</span>
+                    <LogOut className="w-5 h-5 min-[1800px]:w-4 min-[1800px]:h-4 min-[1800px]:mr-1" />
+                    <span className="hidden min-[1800px]:block text-sm">Se déconnecter</span>
                   </button>
                 </div>
               )}

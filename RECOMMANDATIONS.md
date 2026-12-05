@@ -3224,6 +3224,16 @@ Approuver, « Créer facture ». Règle ajoutée aux Standards de Code de CLAUDE
   sombre (plus de teinte bleu-marine) → cartes, tableaux et fenêtres de tous les modules suivent d'un coup
 - Vérifié en Chromium sur la page BT/BL réelle (session + données factices): desktop, tablette, cellulaire, clair et sombre. Aucune migration
 
+### 2026-12-05 - ~~Pages semi-transparentes (fond hexagones visible sur tablette) + barre de navigation sur une ligne~~ ✅ COMPLETE (2026-12-05)
+**Implementation completee (2026-12-05):**
+- `components/SplitView/ClientSplitViewWrapper.js` v2.2.0 - carte de contenu en verre (`app-glass`) sur les pages de liste;
+  pages de saisie (nouveau / modifier / signature client / éditeur de panneau) opaques
+- `app/globals.css` - dans `.app-glass`: surfaces pleines en voile (60 % clair, 45 % sombre); champs, boutons, fenêtres
+  `fixed`, menus `absolute` et barres `sticky` restent opaques. Aucun flou
+- `components/Navigation.js` v2.6.1 - fix: « Param. » tombait sur une 2e ligne à 1024 px (régression v2.6.0); barre resserrée
+  de 1024 à 1279 px, noms complets à partir de 1800 px. Mesuré: 1 ligne de 1024 à 1920 px avec pastilles Notes + Achat à 2 chiffres
+- Vérifié en Chromium (session + données factices): BT/BL, Notes, BA, Facturation, Inventaire, nouveau BT; tablette, cellulaire, desktop
+
 ---
 
 *Document genere le 2026-02-05, mis a jour le 2026-12-05 par Claude AI*
