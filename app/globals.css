@@ -73,6 +73,27 @@
   }
 }
 
+/* Pages semi-transparentes (demande Martin 2026-12-05): dans la carte de contenu « app-glass »
+   (pages de liste, voir ClientSplitViewWrapper.js), les surfaces pleines deviennent un voile
+   pour laisser voir le fond hexagones, surtout sur tablette où la carte couvre tout l'écran.
+   Restent OPAQUES, pour la lisibilité: champs et boutons, tout ce qui est flottant (fenêtres
+   `fixed`, menus `absolute`, barres `sticky`) et leur contenu. Les fenêtres en portail et le
+   panneau latéral sont hors de la carte, donc jamais touchés. Aucun flou (léger sur tablette). */
+@media screen {
+  .app-glass .min-h-screen.bg-gradient-to-br {
+    background-image: none;
+    background-color: transparent;
+  }
+
+  html:not(.dark) .app-glass :is(.bg-white, .bg-gray-50, .bg-gray-100):not(input, select, textarea, button, a, label, span, .fixed, .fixed *, .absolute, .absolute *, .sticky, .sticky *) {
+    background-color: rgb(255 255 255 / 0.6);
+  }
+
+  .dark .app-glass :is(.dark\:bg-gray-900, .dark\:bg-gray-800, .dark\:bg-gray-950, .dark\:bg-gray-800\/50, .dark\:bg-gray-900\/50):not(input, select, textarea, button, a, label, span, .fixed, .fixed *, .absolute, .absolute *, .sticky, .sticky *) {
+    background-color: rgb(var(--gray-950) / 0.45);
+  }
+}
+
 /* Ajouter ces styles à la fin de globals.css */
 
 /* Styles d'impression professionnels */
