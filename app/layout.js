@@ -30,7 +30,12 @@ export const metadata = {
 
 // ✅ NOUVEAU: viewport avec paramètres de zoom
 export const viewport = {
-  themeColor: '#1e40af',
+  // Barre de titre de l'app installée: suit le thème de l'appareil au chargement, puis le
+  // thème choisi dans l'app (ThemeColorSync dans components/ThemeProvider.js)
+  themeColor: [
+    { media: '(prefers-color-scheme: dark)', color: '#0b0b0d' },
+    { media: '(prefers-color-scheme: light)', color: '#ffffff' },
+  ],
   width: 'device-width',
   initialScale: 1,
   maximumScale: 1,
@@ -47,7 +52,6 @@ export default function RootLayout({ children }) {
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
         <meta name="apple-mobile-web-app-title" content="Gestion Bons d'Achat" />
         <meta name="mobile-web-app-capable" content="yes" />
-        <meta name="theme-color" content="#1e40af" />
         <link rel="manifest" href="/manifest.json" />
         <link rel="icon" href="/logo192.png" />
         <link rel="apple-touch-icon" href="/logo192.png" />

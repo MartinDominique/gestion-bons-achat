@@ -3215,6 +3215,15 @@ Approuver, « Créer facture ». Règle ajoutée aux Standards de Code de CLAUDE
   voile d'éclairage en dégradé. Ne défile pas, n'ajoute aucune largeur, jamais à l'impression
 - Le contenu des pages reste dans sa carte blanche / gris foncé: lisibilité inchangée. Aucune migration
 
+### 2026-12-05 - ~~Look « hexagones »: barre de titre, navigation en verre fumé, gris neutres~~ ✅ COMPLETE (2026-12-05)
+**Implementation completee (2026-12-05):**
+- `app/layout.js` + `public/manifest.json` + `components/ThemeProvider.js` v1.1.0 - barre de titre de l'app installée
+  (`theme-color`): presque noire en mode sombre, blanche en mode clair, suit le thème choisi dans l'app (fin du bleu #1e40af)
+- `components/Navigation.js` v2.6.0 - barre en verre fumé (semi-transparente + flou, filet clair en bas); logo entier, coins arrondis
+- `tailwind.config.js` + `app/globals.css` - palette `gray` en variables CSS: inchangée en mode clair, gris NEUTRES en mode
+  sombre (plus de teinte bleu-marine) → cartes, tableaux et fenêtres de tous les modules suivent d'un coup
+- Vérifié en Chromium sur la page BT/BL réelle (session + données factices): desktop, tablette, cellulaire, clair et sombre. Aucune migration
+
 ---
 
 *Document genere le 2026-02-05, mis a jour le 2026-12-05 par Claude AI*

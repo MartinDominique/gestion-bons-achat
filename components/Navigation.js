@@ -8,9 +8,11 @@
  *                partir de 1700 px (avec « Se déconnecter » en texte), courriel dans l'infobulle
  *                du bouton; retour à la ligne en dernier recours. Mobile (< 640 px): logo et
  *                boutons compactés, « Se déconnecter » déplacé dans le menu « Plus ».
- * @version 2.5.0
- * @date 2026-11-25
+ * @version 2.6.0
+ * @date 2026-12-05
  * @changelog
+ *   2.6.0 - Look « hexagones »: barre en verre fumé (semi-transparente + flou, filet clair en bas),
+ *           logo entier avec coins arrondis (plus de marge négative qui le coupait à gauche)
  *   2.5.0 - Module « Panneaux » (Panneau virtuel: dispositions de panneaux de contrôle) + route protégée /panneaux
  *   2.4.0 - Fin du défilement horizontal causé par la barre desktop (10 modules + courriel +
  *           « Se déconnecter » ≈ 2000 px): libellés courts (1024-1699 px), complets (≥ 1700 px),
@@ -204,7 +206,13 @@ const shouldHideNav = pathname.includes('/bons-travail/') &&
 return (
   <>
     {/* Navigation principale */}
-    <nav className="sticky top-0 z-40 bg-white dark:bg-gray-900 shadow-md dark:shadow-gray-950/50 mb-6 print:shadow-none">
+    <nav className="sticky top-0 z-40 shadow-md dark:shadow-black/60 mb-6 print:shadow-none">
+        {/* Verre fumé: calque séparé (pas sur <nav>) pour que le flou ne devienne jamais le
+            repère des éléments « fixed »; filet clair en bas = arête des hexagones */}
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 -z-10 bg-white/80 dark:bg-black/60 backdrop-blur-md border-b border-gray-900/10 dark:border-white/15 print:hidden"
+        />
         <div className="w-full px-3 sm:px-4">
           <div className="flex items-center justify-between min-h-[4rem] md:min-h-[5rem] gap-1">
             
@@ -216,7 +224,7 @@ return (
                   alt="Services TMT Logo"
                   width={315}
                   height={142}
-                  className="w-14 h-auto sm:w-20 md:w-28 lg:w-24 xl:w-32 rounded-lg object-contain -ml-1 sm:-ml-2 md:-ml-4"
+                  className="w-14 h-auto sm:w-20 md:w-28 lg:w-24 xl:w-32 rounded-xl object-contain shadow ring-1 ring-black/10 dark:ring-white/20"
                   priority
                 />
               </div>
