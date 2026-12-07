@@ -14,9 +14,11 @@
  *              - Survol: N° de pièce, description, dimensions, source, note
  *              - Les pièces hors du fond (zone « à placer ») sont affichées en plus pâle
  *              Le composant ne modifie rien lui-même: il appelle onMove / onSelect / onDropSpec.
- * @version 1.3.0
- * @date 2026-12-02
+ * @version 1.4.0
+ * @date 2026-12-07
  * @changelog
+ *   1.4.0 - Photo de FACE de la fiche dessinée sur la pièce (étirée à L × H, tournée avec la pièce, répétée par
+ *           unité pour une pièce répétée); l'infobulle de survol montre la photo 3 FACES d'abord
  *   1.3.0 - Boîtier à 2 portes: trait de séparation des portes (seam) sur le fond et sur la porte
  *   1.2.0 - Pièces rondes (shape = 'round': boutons, voyants, arrêts d'urgence)
  *   1.1.0 - Vue « Porte »: cadre nommé (frameName), fond de panneau et ses pièces en filigrane derrière
@@ -39,7 +41,7 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const photoCache = new Map();
 const PHOTO_TTL = 45 * 60 * 1000;
 
-/** Photo (face, sinon 3 faces) d'un produit survolé; null tant qu'elle n'est pas chargée ou s'il n'y en a pas. */
+/** Photo (3 faces pour reconnaître la pièce, sinon face) d'un produit survolé; null tant qu'elle n'est pas chargée ou s'il n'y en a pas. */
 function useHoverPhoto(code) {
   const [url, setUrl] = useState(null);
   useEffect(() => {
@@ -52,7 +54,7 @@ function useHoverPhoto(code) {
       try {
         const res = await fetch(`/api/panel-specs?code=${encodeURIComponent(code)}`);
         const json = await res.json();
-        const found = res.ok && json.success && json.spec ? (json.spec.photo_front_url || json.spec.photo_iso_url || null) : null;
+        const found = res.ok && json.success && json.spec ? (json.spec.photo_iso_url || json.spec.photo_front_url || null) : null;
         photoCache.set(code, { url: found, at: Date.now() });
         if (!cancelled) setUrl(found);
       } catch (e) {
@@ -74,7 +76,7 @@ function rulerStep(scale, unit) {
 
 const PanelCanvas = forwardRef(function PanelCanvas({
   items, plate, report, selectedIds, pendingIds, unit, snapMm, multiMode,
-  onSelect, onMove, onDropSpec, enclosureLabel, frameName = 'Fond', ghost = null, seam = null,
+  onSelect, onMove, onDropSpec, enclosureLabel, frameName = 'Fond', ghost = null, seam = null, photos = null,
 }, ref) {
   const wrapRef = useRef(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -421,6 +423,13 @@ const PanelCanvas = forwardRef(function PanelCanvas({
             const shown = maxChars >= 3 && (vertText ? wPx : hPx) >= 11
               ? (label.length > maxChars ? `${label.slice(0, Math.max(1, maxChars - 1))}…` : label) : '';
             const cx = b.x + o.x + b.w / 2; const cy = b.y + o.y + b.h / 2;
+            // Photo de face de la fiche: étirée aux dimensions réelles du corps, tournée avec la pièce.
+            // Pièce répétée (borniers): la photo d'UNE unité, répétée.
+            const photo = photos && i.kind === 'component' && i.product_id ? photos[i.product_id] : null;
+            const bodyW = bodyWidthOf(i);
+            const tiles = photo ? (i.repeated && i.unit_w > 0 ? Math.max(1, i.qty || 1) : 1) : 0;
+            const showPhoto = tiles > 0 && tiles <= 150 && Math.min(wPx, hPx) >= 10;
+            const tileW = tiles > 1 ? i.unit_w : bodyW;
             return (
               <g
                 key={i.id} data-item={i.id}
@@ -442,17 +451,34 @@ const PanelCanvas = forwardRef(function PanelCanvas({
                   x={b.x + o.x} y={b.y + o.y} width={b.w} height={b.h} rx={i.shape === 'round' ? Math.min(b.w, b.h) / 2 : i.kind === 'rail' ? 0 : px(2)}
                   fill={fill} stroke={stroke} strokeWidth={px(bad ? 2.2 : 1.2)}
                 />
-                {i.shape === 'round' && Math.min(b.w, b.h) * scale >= 18 && (
+                {showPhoto && (
+                  <g pointerEvents="none" transform={i.rot === 90 ? `rotate(90 ${cx} ${cy})` : undefined}>
+                    {Array.from({ length: tiles }, (_, k) => (
+                      <image
+                        key={k} href={photo} preserveAspectRatio="none"
+                        x={cx - bodyW / 2 + k * tileW} y={cy - i.h / 2} width={tileW} height={i.h}
+                        style={i.shape === 'round' ? { clipPath: 'ellipse(50% 50%)' } : undefined}
+                      />
+                    ))}
+                  </g>
+                )}
+                {showPhoto && (
+                  <rect
+                    x={b.x + o.x} y={b.y + o.y} width={b.w} height={b.h} rx={i.shape === 'round' ? Math.min(b.w, b.h) / 2 : px(2)}
+                    fill="none" stroke={stroke} strokeWidth={px(bad ? 2.2 : 1.2)} pointerEvents="none"
+                  />
+                )}
+                {!showPhoto && i.shape === 'round' && Math.min(b.w, b.h) * scale >= 18 && (
                   <circle cx={b.x + o.x + b.w / 2} cy={b.y + o.y + b.h / 2} r={Math.min(b.w, b.h) * 0.32} fill="none" stroke={power ? '#d1d5db' : '#9ca3af'} strokeWidth={px(1)} pointerEvents="none" />
                 )}
                 {bad && <rect x={b.x + o.x} y={b.y + o.y} width={b.w} height={b.h} rx={i.shape === 'round' ? Math.min(b.w, b.h) / 2 : 0} fill={CONFLICT} fillOpacity="0.28" pointerEvents="none" />}
-                {i.repeated && i.unit_w > 0 && i.unit_w * scale >= 3 && Array.from({ length: Math.max(0, (i.qty || 1) - 1) }, (_, k) => {
+                {!showPhoto && i.repeated && i.unit_w > 0 && i.unit_w * scale >= 3 && Array.from({ length: Math.max(0, (i.qty || 1) - 1) }, (_, k) => {
                   const pos = (k + 1) * i.unit_w;
                   return i.rot === 90
                     ? <line key={k} x1={b.x + o.x} x2={b.x + o.x + b.w} y1={b.y + o.y + pos} y2={b.y + o.y + pos} stroke="#9ca3af" strokeWidth={px(0.5)} pointerEvents="none" />
                     : <line key={k} x1={b.x + o.x + pos} x2={b.x + o.x + pos} y1={b.y + o.y} y2={b.y + o.y + b.h} stroke="#9ca3af" strokeWidth={px(0.5)} pointerEvents="none" />;
                 })}
-                {shown && (
+                {shown && !showPhoto && (
                   <text
                     x={cx} y={cy} fontSize={px(11)} textAnchor="middle" dominantBaseline="central" pointerEvents="none"
                     fill={i.kind === 'duct' || i.kind === 'rail' ? '#1f2937' : textFill}

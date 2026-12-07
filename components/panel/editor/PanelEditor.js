@@ -13,9 +13,11 @@
  *                dans les conflits ni dans le calcul du boîtier
  *              - Tous les calculs viennent de lib/panel/layout.ts (module pur, testé)
  *              Desktop d'abord; utilisable au doigt sur tablette (glisser, pincer).
- * @version 1.4.0
- * @date 2026-12-02
+ * @version 1.5.0
+ * @date 2026-12-07
  * @changelog
+ *   1.5.0 - Photos de face des fiches dessinées sur le plan (bouton « Photos » pour revenir aux rectangles, choix
+ *           gardé dans le navigateur); bibliothèque relue aux 45 min (URL de photos valides 1 h)
  *   1.4.0 - Changement de boîtier / de fond: la disposition reste D'UN BLOC sur le nouveau fond (glissée au
  *           besoin, jamais éparpillée); une pièce qui dépasse d'un fond trop petit garde sa place dans le bloc
  *           et revient sur le fond dès qu'on reprend un boîtier assez grand; avis quand des pièces dépassent.
@@ -33,7 +35,7 @@
  */
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import Link from 'next/link';
-import { ClipboardList, ArrowLeft, Undo2, Redo2, Maximize, Loader2, Check, AlertTriangle, PanelRightClose, PanelRightOpen, MousePointerClick } from 'lucide-react';
+import { ClipboardList, ArrowLeft, Undo2, Redo2, Maximize, Loader2, Check, AlertTriangle, PanelRightClose, PanelRightOpen, MousePointerClick, Image as ImageIcon } from 'lucide-react';
 import PanelCanvas from './PanelCanvas';
 import EditorSidePanel from './EditorSidePanel';
 import EditorDocumentMenu from './EditorDocumentMenu';
@@ -65,6 +67,14 @@ export default function PanelEditor({ layoutId }) {
   const [loadError, setLoadError] = useState('');
   const [selectedIds, setSelectedIds] = useState([]);
   const [multiMode, setMultiMode] = useState(false);
+  const [showPhotos, setShowPhotos] = useState(true); // photos de face sur le plan (choix gardé dans le navigateur)
+  useEffect(() => {
+    try { if (window.localStorage.getItem('panel-show-photos') === '0') setShowPhotos(false); } catch (e) { /* stockage indisponible */ }
+  }, []);
+  const togglePhotos = () => setShowPhotos((v) => {
+    try { window.localStorage.setItem('panel-show-photos', v ? '0' : '1'); } catch (e) { /* stockage indisponible */ }
+    return !v;
+  });
   const [view, setView] = useState('plate'); // 'plate' (fond de panneau) | 'door' (porte)
   const [panelOpen, setPanelOpen] = useState(true);
   const [saveState, setSaveState] = useState('saved'); // 'saved' | 'dirty' | 'saving' | 'error' | 'conflict'
@@ -116,8 +126,10 @@ export default function PanelEditor({ layoutId }) {
       }
     })();
     loadLibrary();
+    // Les URL des photos sont valides 1 h: la bibliothèque est relue avant leur échéance
+    const refresh = setInterval(loadLibrary, 45 * 60 * 1000);
     supabase.auth.getUser().then(({ data }) => { if (data?.user) setUserId(data.user.id); }).catch(() => {});
-    return () => { cancelled = true; };
+    return () => { cancelled = true; clearInterval(refresh); };
   }, [layoutId, loadLibrary]);
 
   // ----- Sauvegarde automatique -----
@@ -242,6 +254,13 @@ export default function PanelEditor({ layoutId }) {
     () => ({ w: n(layout?.plate_width_mm, 600), h: n(layout?.plate_height_mm, 600) }),
     [layout?.plate_width_mm, layout?.plate_height_mm]
   );
+  // Photo de face par code produit (dessinée sur le plan)
+  const frontPhotos = useMemo(() => {
+    const map = {};
+    library.forEach((s) => { if (s.photo_front_url) map[s.product_code] = s.photo_front_url; });
+    return map;
+  }, [library]);
+  const hasPhotos = Object.keys(frontPhotos).length > 0;
   const plateItemsAll = useMemo(() => items.filter((i) => i.zone !== 'door'), [items]);
   const doorItemsAll = useMemo(() => items.filter((i) => i.zone === 'door'), [items]);
 
@@ -722,6 +741,15 @@ export default function PanelEditor({ layoutId }) {
         >
           <MousePointerClick className="w-5 h-5" />
         </button>
+        <button
+          type="button" onClick={togglePhotos} aria-pressed={showPhotos}
+          title={hasPhotos
+            ? (showPhotos ? 'Photos affichées sur le plan — cliquer pour revenir aux rectangles' : 'Afficher les photos de face sur le plan')
+            : 'Aucune photo de face dans les fiches (Inventaire → fiche → onglet Panneau)'}
+          className={`${iconBtn} ${showPhotos ? 'bg-teal-600 border-teal-600 text-white hover:bg-teal-700 dark:hover:bg-teal-700' : ''}`}
+        >
+          <ImageIcon className="w-5 h-5" />
+        </button>
         {layout.submission_id && (
           <button
             type="button" onClick={() => setPrepOpen(true)}
@@ -782,6 +810,7 @@ export default function PanelEditor({ layoutId }) {
               frameName={inDoor ? (door.estimated ? 'Porte estimée (aucun boîtier retenu)' : 'Porte') : 'Fond'}
               ghost={inDoor ? { items: placed, x: door.plateX, y: door.plateY, w: plate.w, h: plate.h } : null}
               seam={inDoor ? seam : plateSeam}
+              photos={showPhotos ? frontPhotos : null}
               enclosureLabel={layout.enclosure_code ? `boîtier ${layout.enclosure_code}${isLaidDown(layout.orientation) ? ' (couché)' : ''}` : ''}
               onSelect={setSelectedIds}
               onMove={(ids, dx, dy) => moveItems(ids, dx, dy)}

@@ -13,9 +13,11 @@
  *                                            Seuls les champs envoyés sont modifiés; décocher
  *                                            la case = { active: false }, rien n'est effacé.
  *              Passe par supabaseAdmin (même modèle que product_associations).
- * @version 1.1.1
- * @date 2026-11-28
+ * @version 1.2.0
+ * @date 2026-12-07
  * @changelog
+ *   1.2.0 - GET ?mode=library: URL signées des 2 photos de chaque fiche (photo de face dessinée sur le plan,
+ *           photo 3 faces en vignette)
  *   1.1.1 - Fusion des items non-inventaire dans `products` (un seul type de produit): ne lit plus que la table `products`
  *   1.1.0 - GET ?mode=library: fiches actives enrichies de la fiche produit (description, coûtant,
  *           vendant, stock) pour la bibliothèque et les suggestions de boîtiers de l'éditeur
@@ -24,7 +26,7 @@
 
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '../../../lib/supabaseAdmin';
-import { cleanCode, fetchAllSpecs, withPhotoUrls } from '../../../lib/services/panel-specs';
+import { cleanCode, fetchAllSpecs, withPhotoUrls, withPhotoUrlsMany } from '../../../lib/services/panel-specs';
 import { panelStatus, sanitizeSpecPayload } from '../../../lib/panel/specs';
 
 export const dynamic = 'force-dynamic';
@@ -69,7 +71,7 @@ export async function GET(request) {
     }
 
     if (mode === 'library') {
-      const specs = (await fetchAllSpecs()).filter((s) => s.active);
+      const specs = await withPhotoUrlsMany((await fetchAllSpecs()).filter((s) => s.active));
       const products = await productsByCodes(specs.map((s) => s.product_code));
       const byCode = {};
       products.forEach((p) => { if (!byCode[p.product_id]) byCode[p.product_id] = p; });

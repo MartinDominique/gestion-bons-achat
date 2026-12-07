@@ -14,9 +14,11 @@
  *                à 1600 px avant l'envoi)
  *              - Mesures stockées en mm; saisie/affichage en mm ou en pouces
  *                (bascule mémorisée, voir usePanelUnit)
- * @version 1.2.0
- * @date 2026-11-25
+ * @version 1.3.0
+ * @date 2026-12-07
  * @changelog
+ *   1.3.0 - Photos: fenêtre de recadrage avant l'envoi (PhotoCropModal) + bouton « Recadrer » sur une photo déjà
+ *           enregistrée; la liste parente est avertie après un changement de photo
  *   1.2.0 - Forme « Ronde » (boutons, voyants, arrêts d'urgence): un seul champ Diamètre, aperçu rond
  *   1.1.0 - Choix du type reformulé (« Ce produit est… une pièce à placer / un boîtier ») + explication et
  *           confirmation: « Boîtier » était compris comme « attribuer un boîtier à la pièce ».
@@ -24,7 +26,8 @@
  *   1.0.0 - Version initiale (Panneau virtuel PR 1)
  */
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { Loader2, Save, Camera, Upload, Trash2, AlertTriangle, CheckCircle2, ExternalLink, ArrowLeftRight } from 'lucide-react';
+import { Loader2, Save, Camera, Upload, Trash2, AlertTriangle, CheckCircle2, ExternalLink, ArrowLeftRight, Crop } from 'lucide-react';
+import PhotoCropModal from './PhotoCropModal';
 import PanelSpecPreview from './PanelSpecPreview';
 import { usePanelUnit, UnitToggle } from './usePanelUnit';
 import {
@@ -129,7 +132,7 @@ async function shrinkImage(file, maxSide = 1600) {
   }
 }
 
-function PhotoSlot({ title, hint, url, busy, onPick, onRemove }) {
+function PhotoSlot({ title, hint, url, busy, onPick, onRecrop, onRemove }) {
   const cameraRef = useRef(null);
   const fileRef = useRef(null);
   const pick = (e) => {
@@ -153,7 +156,7 @@ function PhotoSlot({ title, hint, url, busy, onPick, onRemove }) {
       </div>
       <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={pick} />
       <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={pick} />
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <button
           type="button" disabled={busy} onClick={() => cameraRef.current?.click()}
           className="flex-1 min-h-[44px] px-2 text-xs font-medium rounded-lg border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-50 inline-flex items-center justify-center gap-1"
@@ -166,6 +169,14 @@ function PhotoSlot({ title, hint, url, busy, onPick, onRemove }) {
         >
           <Upload className="w-4 h-4" /> Fichier
         </button>
+        {url && (
+          <button
+            type="button" disabled={busy} onClick={onRecrop} title="Recadrer cette photo" aria-label="Recadrer cette photo"
+            className="min-h-[44px] min-w-[44px] rounded-lg border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-800 disabled:opacity-50 inline-flex items-center justify-center"
+          >
+            <Crop className="w-4 h-4" />
+          </button>
+        )}
         {url && (
           <button
             type="button" disabled={busy} onClick={onRemove} title="Retirer la photo"
@@ -188,6 +199,7 @@ export default function PanelSpecPanel({ productCode, productDescription = '', u
   const [savedAt, setSavedAt] = useState(null);
   const [dirty, setDirty] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(null); // 'front' | 'iso' | null
+  const [cropTarget, setCropTarget] = useState(null); // { slot, file } pendant le recadrage
 
   const markDirty = useCallback((value) => {
     setDirty(value);
@@ -282,6 +294,24 @@ export default function PanelSpecPanel({ productCode, productDescription = '', u
       const json = await res.json();
       if (!res.ok || !json.success) throw new Error([json.error, json.details].filter(Boolean).join(' — ') || 'Erreur');
       applyPhotoResult(json.spec);
+      if (onSaved) onSaved(json.spec, json.status);
+    } catch (e) {
+      setError(`Photo: ${e.message}`);
+    } finally {
+      setPhotoBusy(null);
+    }
+  };
+
+  /** Recadrer une photo déjà enregistrée: on la relit du Storage, puis même fenêtre que pour une nouvelle. */
+  const recropPhoto = async (slot) => {
+    const url = slot === 'front' ? spec.photo_front_url : spec.photo_iso_url;
+    if (!url) return;
+    setPhotoBusy(slot);
+    setError('');
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('la photo n\'a pas pu être relue (rechargez la fiche)');
+      setCropTarget({ slot, file: await res.blob() });
     } catch (e) {
       setError(`Photo: ${e.message}`);
     } finally {
@@ -300,6 +330,7 @@ export default function PanelSpecPanel({ productCode, productDescription = '', u
       const json = await res.json();
       if (!res.ok || !json.success) throw new Error(json.error || 'Erreur');
       applyPhotoResult(json.spec);
+      if (onSaved) onSaved(json.spec, json.status);
     } catch (e) {
       setError(`Photo: ${e.message}`);
     } finally {
@@ -585,15 +616,26 @@ export default function PanelSpecPanel({ productCode, productDescription = '', u
       {spec.id ? (
         <div className="grid grid-cols-2 gap-3">
           <PhotoSlot
-            title="Photo de face" hint="Vue de devant: le visuel sur le fond de panneau"
+            title="Photo de face" hint="Vue de devant, coupée au ras de la pièce: c'est elle qui est dessinée sur le plan"
             url={spec.photo_front_url} busy={photoBusy === 'front'}
-            onPick={(f) => uploadPhoto('front', f)} onRemove={() => removePhoto('front')}
+            onPick={(f) => setCropTarget({ slot: 'front', file: f })} onRecrop={() => recropPhoto('front')} onRemove={() => removePhoto('front')}
           />
           <PhotoSlot
-            title="Photo 3 faces" hint="Vue en angle: pour la sélection visuelle"
+            title="Photo 3 faces" hint="Vue en angle: pour reconnaître la pièce (survol, bibliothèque, « à placer »)"
             url={spec.photo_iso_url} busy={photoBusy === 'iso'}
-            onPick={(f) => uploadPhoto('iso', f)} onRemove={() => removePhoto('iso')}
+            onPick={(f) => setCropTarget({ slot: 'iso', file: f })} onRecrop={() => recropPhoto('iso')} onRemove={() => removePhoto('iso')}
           />
+          {cropTarget && (
+            <PhotoCropModal
+              file={cropTarget.file}
+              title={cropTarget.slot === 'front' ? 'Recadrer la photo de face' : 'Recadrer la photo 3 faces'}
+              hint={cropTarget.slot === 'front'
+                ? 'Coupez au ras de la pièce: sur le plan, la photo est étirée aux dimensions réelles (L × H).'
+                : 'Gardez la pièce bien visible; cette photo sert à la reconnaître.'}
+              onCancel={() => setCropTarget(null)}
+              onConfirm={async (blob) => { const slot = cropTarget.slot; setCropTarget(null); await uploadPhoto(slot, blob); }}
+            />
+          )}
         </div>
       ) : (
         <p className="text-xs text-gray-500 dark:text-gray-400">Enregistrez la fiche une première fois pour ajouter des photos.</p>
