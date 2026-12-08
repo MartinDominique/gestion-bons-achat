@@ -13,9 +13,10 @@
  *                (dimensions manquantes → compléter la fiche puis ajouter; hors fond; ignorées)
  *              - « Boîtier »: réglages, fond requis, profondeur, chaleur, ventilation
  *                (estimation, formule affichée), boîtiers suggérés et « Choisir ce boîtier »
- * @version 1.5.0
- * @date 2026-12-02
+ * @version 1.6.0
+ * @date 2026-12-07
  * @changelog
+ *   1.6.0 - Vignette de la photo 3 faces dans la bibliothèque et la liste « à placer » (pour reconnaître la pièce)
  *   1.5.0 - Onglet « Boîtier »: case « Boîtier à 2 portes » (pictogramme à 2 portes, charnières des deux côtés)
  *   1.4.0 - Onglet « Boîtier »: le boîtier de la soumission est affiché en haut, avec « Utiliser ce boîtier »
  *           (fond du plan = fond du boîtier), sans attendre que des pièces soient placées
@@ -331,6 +332,7 @@ function LibraryTab({ library, unit, view, onAddFromSpec, onOpenSpec }) {
               draggable={ok}
               onDragStart={(e) => { e.dataTransfer.setData('text/panel-code', s.product_code); e.dataTransfer.effectAllowed = 'copy'; }}
             >
+              <Thumb spec={s} />
               <div className="flex-1 min-w-0">
                 <div className="flex items-center gap-1.5">
                   <span className="font-mono text-sm font-semibold truncate">{s.product_code}</span>
@@ -389,12 +391,22 @@ function MaterialsButton({ layout, onOpenMaterials }) {
   );
 }
 
+/** Vignette pour reconnaître une pièce: photo 3 faces de la fiche, sinon photo de face. */
+function Thumb({ spec }) {
+  const url = spec?.photo_iso_url || spec?.photo_front_url;
+  if (!url) return <span className="w-11 h-11 flex-shrink-0 rounded bg-gray-100 dark:bg-gray-800" aria-hidden="true" />;
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={url} alt="" loading="lazy" className="w-11 h-11 flex-shrink-0 rounded object-contain bg-white border border-gray-200 dark:border-gray-700" />;
+}
+
 // ---------- Onglet À placer ----------
 function PendingTab({ items, pendingIds, layout, library, view, onSelect, onAddManyFromSpec, onOpenSpec, onOpenMaterials, unit }) {
   const doorView = view === 'door';
   const pending = items.filter((i) => pendingIds.includes(i.id) && (i.zone === 'door') === doorView);
   const rep = layout.import_report;
   const present = new Set(items.map((i) => i.product_id).filter(Boolean));
+  const specByCode = new Map((library || []).map((s) => [s.product_code, s]));
+  const anyThumb = pending.some((i) => { const s = specByCode.get(i.product_id); return s && (s.photo_iso_url || s.photo_front_url); });
   return (
     <div>
       <MaterialsButton layout={layout} onOpenMaterials={onOpenMaterials} />
@@ -408,10 +420,13 @@ function PendingTab({ items, pendingIds, layout, library, view, onSelect, onAddM
       <ul className="divide-y divide-gray-200 dark:divide-gray-700">
         {pending.map((i) => (
           <li key={i.id}>
-            <button type="button" onClick={() => onSelect([i.id])} className="w-full text-left py-2 min-h-[44px] hover:bg-gray-50 dark:hover:bg-gray-800">
-              <span className="font-mono text-sm font-semibold">{i.product_id || i.label}</span>
-              <span className="block text-xs text-gray-600 dark:text-gray-300 truncate">{i.description || i.label}</span>
-              <span className="block text-[11px] text-gray-500 dark:text-gray-400">{formatLength(bodyWidthOf(i), unit)} × {formatLength(i.h, unit)}</span>
+            <button type="button" onClick={() => onSelect([i.id])} className="w-full text-left py-2 min-h-[44px] hover:bg-gray-50 dark:hover:bg-gray-800 flex items-center gap-2">
+              {anyThumb && <Thumb spec={specByCode.get(i.product_id)} />}
+              <span className="flex-1 min-w-0">
+                <span className="block font-mono text-sm font-semibold">{i.product_id || i.label}</span>
+                <span className="block text-xs text-gray-600 dark:text-gray-300 truncate">{i.description || i.label}</span>
+                <span className="block text-[11px] text-gray-500 dark:text-gray-400">{formatLength(bodyWidthOf(i), unit)} × {formatLength(i.h, unit)}</span>
+              </span>
             </button>
           </li>
         ))}

@@ -1341,6 +1341,11 @@ CRON_SECRET                   # Auth pour cron jobs
       (`panel_layouts.door_count`, migration `20261202`): séparation au centre (`doorSeam()`), verticale debout,
       horizontale couché, sur le fond, la porte et le PDF. **Règle:** un changement de fond ne déplace jamais
       les pièces placées les unes par rapport aux autres
+    - **Photos des pièces (2026-12-07):** la photo de **face** d'une fiche est dessinée sur le plan (étirée à
+      L × H, tournée avec la pièce, répétée par unité pour une pièce répétée; bouton « Photos » de l'éditeur pour
+      revenir aux rectangles); la photo **3 faces** sert à reconnaître la pièce (survol, « Biblio. », « À placer »).
+      Recadrage à l'envoi (`components/panel/PhotoCropModal.js`). PDF sans photo. **Règle:** la photo de face doit
+      être coupée au ras de la pièce, sinon elle est déformée sur le plan. Aucune migration
     - **Flux voulu par Martin (2026-11-25):** monter les pièces d'une soumission sur une page blanche, les
       disposer, PUIS choisir le boîtier. Un boîtier ne s'attribue jamais à une pièce: le type « boîtier » d'une
       fiche veut dire « ce produit EST un boîtier »

@@ -2982,6 +2982,27 @@ saisir ses mesures demandait des allers-retours dans l'Inventaire (long, risque 
 - `supabase/migrations/20261202_add_panel_layouts_door_count.sql` — `panel_layouts.door_count` (1 ou 2, défaut 1)
 - `lib/services/panel-layouts.js` v1.5.0, `app/api/panel-layouts/[id]/route.js` v1.2.0 (tolère la colonne absente)
 
+#### ~~Photos des pièces: face sur le plan, 3 faces pour reconnaître + recadrage~~ ✅ COMPLETE (2026-12-07)
+**Problème (Martin):** la photo de face n'apparaissait qu'au survol et la photo 3 faces presque nulle part.
+**Voulu:** la photo de **face** se voit sur le plan du fond de panneau; la photo **3 faces** sert à reconnaître
+la pièce au moment de la placer.
+
+**Implementation completee (2026-12-07):**
+- `components/panel/editor/PanelCanvas.js` v1.4.0 — photo de face dessinée dans le rectangle de la pièce (étirée à
+  L × H réels, tournée avec la pièce, découpée en rond pour une pièce ronde, **répétée par unité** pour une pièce
+  répétée comme les borniers); pas de photo → rectangle comme avant; infobulle de survol = photo 3 faces d'abord
+- `components/panel/editor/PanelEditor.js` v1.5.0 — bouton **« Photos »** (barre du haut) pour revenir aux
+  rectangles, choix gardé dans le navigateur; bibliothèque relue aux 45 min (URL de photos valides 1 h)
+- `components/panel/editor/EditorSidePanel.js` v1.6.0 — vignette 3 faces dans « Biblio. » et « À placer »
+- `components/panel/PhotoCropModal.js` (nouveau) — recadrage avant l'envoi: cadre + 4 poignées (44 px, doigt et
+  souris), « Pivoter », « Toute la photo »; `PanelSpecPanel.js` v1.3.0 — s'ouvre après Caméra / Fichier, bouton
+  **« Recadrer »** sur une photo déjà enregistrée
+- `app/api/panel-specs/route.js` v1.2.0 + `lib/services/panel-specs.js` v1.1.0 — `?mode=library` renvoie les URL
+  signées des 2 photos (`withPhotoUrlsMany`, un appel groupé)
+- PDF inchangé (rectangles numérotés, décision Martin). Aucune migration
+- Vérifié en Chromium (données factices): plan, rotation, pièce répétée, ronde, bascule, vignettes, recadrage
+  (nouvelle photo, photo existante, pivot). Non vérifié: vraies photos du Storage, tablette
+
 ### 2026-11-27 - ~~BT/BL: ajuster le coûtant et le vendant sur place (fenêtre « Ajuster stock / prix »)~~ ✅ COMPLETE (2026-11-27)
 **Besoin (Martin):** corriger les prix au moment de faire le BT/BL, pour ne pas l'oublier à la facture.
 
@@ -3236,4 +3257,4 @@ Approuver, « Créer facture ». Règle ajoutée aux Standards de Code de CLAUDE
 
 ---
 
-*Document genere le 2026-02-05, mis a jour le 2026-12-05 par Claude AI*
+*Document genere le 2026-02-05, mis a jour le 2026-12-07 par Claude AI*
