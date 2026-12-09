@@ -3,9 +3,13 @@
  * @description API serveur pour calculer les quantités "En commande" (AF) et "Réservé" (BT/BL non signés)
  *              par product_id, ainsi que le détail des documents qui réservent chaque item.
  *              Utilise supabaseAdmin pour bypass RLS (notamment sur work_order_materials).
- * @version 1.3.0
- * @date 2026-11-17
+ * @version 1.4.0
+ * @date 2026-12-09
  * @changelog
+ *   1.4.0 - Fix « En commande » qui ne baissait pas à la réception (CA812C1024D, ACH-2610-012):
+ *           la quantité comptait TOUTE la ligne d'AF tant que l'AF restait ouvert (une autre
+ *           ligne en attente). Désormais: commandé − reçu par AF (supplier_purchase_receipts),
+ *           règle unique dans lib/utils/onOrder.js. `?code=` montre aussi reçu/restant.
  *   1.3.0 - `details[].linked_po_id` (BA lié du BT/BL) pour que le BCC puisse exclure
  *           les réservations faites pour le MÊME BA (un BL brouillon du dossier en cours
  *           ne rend pas le stock indisponible pour ce client) et déduire les autres.
@@ -32,6 +36,12 @@
 
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '../../../../lib/supabaseAdmin';
+import {
+  ON_ORDER_STATUSES,
+  ON_ORDER_PURCHASE_COLUMNS,
+  ON_ORDER_RECEIPT_COLUMNS,
+  listOnOrderLines,
+} from '../../../../lib/utils/onOrder';
 
 // OBLIGATOIRE: sans cette directive, Next.js 14 met en cache statique une route
 // GET() sans paramètre et sert à jamais la réponse calculée au déploiement.
@@ -84,34 +94,42 @@ export async function GET(request) {
       details[pid].push(entry);
     };
 
-    // 1. En commande: AF placé mais non reçu (items en JSONB).
+    // 1. En commande: AF placé mais non (entièrement) reçu (items en JSONB).
     //    Inclut `in_order` (libellé "En commande"), `ordered` (Commandé) et
     //    `partial` (réception partielle). Exclut draft/received/cancelled.
+    //    Par ligne: quantité commandée − quantité déjà reçue sur cet AF
+    //    (supplier_purchase_receipts.items_received). Règle: lib/utils/onOrder.js.
     const afPurchases = await fetchAll('supplier_purchases', () =>
       supabaseAdmin
         .from('supplier_purchases')
-        .select('id, purchase_number, items, status')
-        .in('status', ['in_order', 'ordered', 'partial'])
+        .select(ON_ORDER_PURCHASE_COLUMNS)
+        .in('status', ON_ORDER_STATUSES)
         .order('id', { ascending: true })
     );
 
-    afPurchases.forEach(purchase => {
-      const items = Array.isArray(purchase.items) ? purchase.items : [];
-      items.forEach(item => {
-        const pid = keyOf(item.product_id) || keyOf(item.product_code) || keyOf(item.code);
-        if (!pid) return;
-        ensureQty(pid);
-        quantities[pid].onOrder += (parseFloat(item.quantity) || 0);
-        if (matchesDebug(pid)) {
-          debugRows.supplier_purchases.push({
-            purchase_number: purchase.purchase_number,
-            status: purchase.status,
-            product_id: item.product_id ?? null,
-            product_code: item.product_code ?? item.code ?? null,
-            quantity: item.quantity,
-          });
-        }
-      });
+    const afIds = afPurchases.map(p => p.id).filter(id => id !== null && id !== undefined);
+    const afReceipts = afIds.length === 0 ? [] : await fetchAll('supplier_purchase_receipts', () =>
+      supabaseAdmin
+        .from('supplier_purchase_receipts')
+        .select(`id, ${ON_ORDER_RECEIPT_COLUMNS}`)
+        .in('supplier_purchase_id', afIds)
+        .order('id', { ascending: true })
+    );
+
+    listOnOrderLines(afPurchases, afReceipts).forEach(line => {
+      ensureQty(line.key);
+      quantities[line.key].onOrder += line.remaining;
+      if (matchesDebug(line.key)) {
+        debugRows.supplier_purchases.push({
+          purchase_number: line.purchaseNumber,
+          status: line.status,
+          product_id: line.item.product_id ?? null,
+          product_code: line.item.product_code ?? line.item.code ?? null,
+          quantity: line.item.quantity,
+          received: line.received,
+          remaining: line.remaining,
+        });
+      }
     });
 
     // 2. Réservé BT: matériaux dans BT draft ou ready_for_signature

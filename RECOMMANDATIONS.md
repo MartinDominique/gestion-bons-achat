@@ -3229,6 +3229,30 @@ puisque le clic sur la ligne fait la même chose: `NoteCard.js` v1.2.1, `Supplie
 `ClientManager.js` v1.2.1. Restent: Supprimer, Réception, Statut, PDF, Imprimer, Envoyer, État de compte, Dupliquer,
 Approuver, « Créer facture ». Règle ajoutée aux Standards de Code de CLAUDE.md (toute nouvelle liste)
 
+### 2026-12-09 - ~~Inventaire: « En commande » (+6 cmd) ne baisse pas à la réception (CA812C1024D, ACH-2610-012)~~ ✅ CORRIGÉ (2026-12-09)
+
+**Symptôme (Martin, 9 déc., tablette):** AF ACH-2610-012 (Deschênes), 6 lignes, 5 reçues le 29 oct. (mouvements IN
+présents, stock en main à jour), seule CA8P22 (2) reste en attente. La fiche Inventaire de CA812C1024D affiche encore
+« +6 cmd » alors que les 6 sont reçus.
+
+**Cause:** les quatre calculs « En commande » additionnaient la **quantité commandée entière** de chaque ligne des AF
+actifs (`in_order`/`ordered`/`partial`) sans jamais soustraire les réceptions (`supplier_purchase_receipts`). Tant
+qu'une seule ligne de l'AF restait à recevoir, l'AF restait ouvert et **toutes** ses lignes comptaient au complet. Ce
+n'est donc pas lié à la réception complète: toute réception partielle laissait les lignes déjà reçues « en commande ».
+Deux calculs côté client ignoraient en plus le statut `in_order` (déjà corrigé côté API en v1.1.0).
+
+**Implementation completee (2026-12-09):**
+- `lib/utils/onOrder.js` (nouveau, testé: `onOrder.test.js`, 9 tests) — règle unique: **en commande = commandé − reçu
+  par AF**, jamais négatif, statuts `in_order`/`ordered`/`partial`, clé produit `product_id` → `product_code` → `code`
+  (trim). `loadOnOrderMap(supabase)` pour le client, `listOnOrderLines()` pour les routes paginées
+- `app/api/inventory/reservations/route.js` v1.4.0 — lit aussi les réceptions (paginé); `?code=XXX` montre reçu/restant
+- `app/api/items-to-order/route.js` v1.2.2 — « En commande » de la liste À Commander, même règle
+- `components/SupplierPurchaseServices.js` v2.5.3 — « Cmd » de la recherche produits (formulaire AF)
+- `components/SoumissionsManager.js` v2.9.1 — modal « Modifier l'article »
+- Aucune migration SQL, aucune donnée à réparer: les réceptions étaient déjà bonnes, seul l'affichage comptait mal.
+  Vérification après déploiement: fiche CA812C1024D → « +0 cmd », CA8P22 → « +2 cmd », ou
+  `/api/inventory/reservations?code=CA812C1024D` (received 6, remaining 0)
+
 ### 2026-12-05 - ~~Fond d'écran de l'application: hexagones en relief~~ ✅ COMPLETE (2026-12-05)
 **Implementation completee (2026-12-05):**
 - `public/bg-hex-dark.svg` + `public/bg-hex-light.svg` (nouveaux) - tuiles SVG originales (11 Ko chacune), hexagones en relief
@@ -3257,4 +3281,4 @@ Approuver, « Créer facture ». Règle ajoutée aux Standards de Code de CLAUDE
 
 ---
 
-*Document genere le 2026-02-05, mis a jour le 2026-12-07 par Claude AI*
+*Document genere le 2026-02-05, mis a jour le 2026-12-09 par Claude AI*

@@ -6,9 +6,10 @@
  *              - Recherche produits (tolérante aux tirets/accents), calcul taxes QC, gestion fichiers
  *              - Modal « Modifier l'article »: calculateur de marge, ajustement du stock
  *                et répercussion des prix dans la fiche inventaire
- * @version 2.9.0
- * @date 2026-11-29
+ * @version 2.9.1
+ * @date 2026-12-09
  * @changelog
+ *   2.9.1 - Modal « Modifier l'article »: « En commande » = commandé − déjà reçu par AF (lib/utils/onOrder.js)
  *   2.9.0 - Une quantité à décimale sur un produit vendu à l'unité demande une confirmation (lib/utils/quantity.js)
  *   2.9.0 - Fenêtre « Nouveau produit » commune (components/inventory/NewProductModal.js): catégorie et marque demandées, coûtant CAD/USD, vendant, « Tenu en stock »; l'ancienne fenêtre locale est retirée
  *   2.8.0 - Un seul type de produit: recherche et création rapide dans `products` (« Nouveau produit »); un code déjà existant est ajouté tel quel sans modifier sa fiche; pastille « Cmd spéciale »
@@ -62,6 +63,7 @@ import {
 import AddToOrderButton from './order-list/AddToOrderButton';
 import NewProductModal from './inventory/NewProductModal';
 import { confirmQuantity } from '../lib/utils/quantity';
+import { loadOnOrderMap } from '../lib/utils/onOrder';
 import AssociatedItemsButton from './associations/AssociatedItemsButton';
 import { searchWithFallback } from '../lib/utils/productSearch';
 import { buildPriceShiftUpdates } from '../lib/utils/priceShift';
@@ -773,18 +775,8 @@ export default function SoumissionsManager() {
       let onOrder = 0;
       let reserved = 0;
 
-      // En commande: AF ordered/partial
-      const { data: afPurchases } = await supabase
-        .from('supplier_purchases')
-        .select('items')
-        .in('status', ['ordered', 'partial']);
-      if (afPurchases) {
-        afPurchases.forEach(p => {
-          (p.items || []).forEach(i => {
-            if (i.product_id === item.product_id) onOrder += (parseFloat(i.quantity) || 0);
-          });
-        });
-      }
+      // En commande: reste à recevoir (commandé − reçu) sur les AF in_order/ordered/partial
+      onOrder = (await loadOnOrderMap(supabase)).get(String(item.product_id ?? '').trim()) || 0;
 
       // Réservé BT
       const { data: workOrders } = await supabase
