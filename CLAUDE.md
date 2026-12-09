@@ -1479,6 +1479,9 @@ CRON_SECRET                   # Auth pour cron jobs
      Reste: vérification visuelle sur tablette
 
 ### Bugs connus (corrigés)
+- ~~Inventaire: « En commande » (+6 cmd) ne baisse pas quand la ligne est reçue (CA812C1024D, AF ACH-2610-012 reçu à 5 lignes sur 6)~~ → Corrigé (2026-12-09)
+  - Cause: les calculs « En commande » (API réservations, À Commander, recherche produits AF, modal Modifier l'article) additionnaient la quantité commandée entière des AF `in_order`/`ordered`/`partial` sans soustraire `supplier_purchase_receipts`. Une seule ligne en attente gardait toutes les lignes de l'AF « en commande ».
+  - Correctif: `lib/utils/onOrder.js` (règle unique, testée): **en commande = commandé − reçu par AF**. Utilisé par `reservations/route.js` v1.4.0, `items-to-order/route.js` v1.2.2, `SupplierPurchaseServices.js` v2.5.3, `SoumissionsManager.js` v2.9.1. Diagnostic: `/api/inventory/reservations?code=CA812C1024D` (reçu/restant par AF). Aucune migration.
 - ~~Tous les déploiements Vercel en erreur (~13 s) depuis la PR 215~~ → Corrigé (2026-12-05)
   - Cause: `send-daily-report/route.js` v1.3.0 importait `@/lib/services/daily-purchase-report`; aucun alias `@/` dans ce projet → « Module not found ». La production est restée sur la version précédente.
   - Correctif: import relatif (`route.js` v1.3.1). **Règle:** imports relatifs seulement + `next build` avant de pousser (voir Patterns de Code).

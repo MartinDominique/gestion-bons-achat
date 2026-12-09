@@ -2,9 +2,11 @@
  * @file components/SupplierPurchaseServices.js
  * @description Services pour la gestion des achats fournisseurs (AF)
  *              PDF standardisé via pdf-common.js, envoi email, CRUD Supabase
- * @version 2.5.2
- * @date 2026-11-29
+ * @version 2.5.3
+ * @date 2026-12-09
  * @changelog
+ *   2.5.3 - Recherche produits: « Cmd » = commandé − déjà reçu par AF (lib/utils/onOrder.js);
+ *           une ligne reçue ne compte plus même si l'AF reste ouvert; inclut le statut in_order
  *   2.5.2 - Retrait du courriel de test « Dominique » (sendEmailToDominique, testEmailFunction): code mort
  *   2.5.1 - Fusion des items non-inventaire dans `products` (un seul type de produit): ne lit plus que la table `products`
  *   2.5.0 - PDF AF: plusieurs destinataires cochés → tous imprimés (supplier.pdf_contacts).
@@ -23,6 +25,7 @@ import jsPDF from 'jspdf';
 import 'jspdf-autotable';
 import { supabase } from '../lib/supabase';
 import { searchWithFallback } from '../lib/utils/productSearch';
+import { loadOnOrderMap } from '../lib/utils/onOrder';
 import {
   drawHeader,
   drawFooter,
@@ -561,7 +564,7 @@ export const searchProducts = async (searchTerm) => {
     // Lancer toutes les requêtes en parallèle pour la performance
     const [
       { data: inventoryProducts, error: error1 },
-      { data: afPurchases },
+      onOrderByProduct,
       { data: draftWorkOrders },
       { data: draftDeliveryNotes },
       { data: acceptedSubmissions }
@@ -578,11 +581,12 @@ export const searchProducts = async (searchTerm) => {
         searchTerm,
         ['description', 'product_id']
       ),
-      // 3. AF en commande (pour "en commande")
-      supabase
-        .from('supplier_purchases')
-        .select('items, status')
-        .in('status', ['ordered', 'partial']),
+      // 3. AF en commande (pour "en commande"): reste à recevoir par AF actif (lib/utils/onOrder.js).
+      //    Une erreur ici ne doit pas casser la recherche: « Cmd » affiche 0.
+      loadOnOrderMap(supabase).catch((err) => {
+        console.error('Erreur chargement « En commande »:', err);
+        return new Map();
+      }),
       // 4. BT non complétés (pour "réservé")
       supabase
         .from('work_orders')
@@ -605,16 +609,11 @@ export const searchProducts = async (searchTerm) => {
     // Calculer les quantités en commande et réservées par product_id
     const qtyMap = {};
 
-    // En commande: items des AF ordered/partial
-    if (afPurchases) {
-      afPurchases.forEach(purchase => {
-        (purchase.items || []).forEach(item => {
-          if (!item.product_id) return;
-          if (!qtyMap[item.product_id]) qtyMap[item.product_id] = { onOrder: 0, reserved: 0 };
-          qtyMap[item.product_id].onOrder += (parseFloat(item.quantity) || 0);
-        });
-      });
-    }
+    // En commande: commandé − reçu sur les AF in_order/ordered/partial
+    onOrderByProduct.forEach((qty, productId) => {
+      if (!qtyMap[productId]) qtyMap[productId] = { onOrder: 0, reserved: 0 };
+      qtyMap[productId].onOrder += qty;
+    });
 
     // Réservé BT: matériaux des BT non complétés
     if (draftWorkOrders && draftWorkOrders.length > 0) {

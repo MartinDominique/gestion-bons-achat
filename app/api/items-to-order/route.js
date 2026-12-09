@@ -7,9 +7,11 @@
  *                table products/non_inventory_items (les lignes BT/BL/Soum. ne portent
  *                pas ces champs). Fusionne les doublons en attente (même code produit)
  *                en additionnant les quantités.
- * @version 1.2.1
- * @date 2026-11-28
+ * @version 1.2.2
+ * @date 2026-12-09
  * @changelog
+ *   1.2.2 - « En commande » = commandé − déjà reçu par AF (lib/utils/onOrder.js): une ligne
+ *           reçue ne compte plus même si l'AF reste ouvert; inclut aussi le statut in_order.
  *   1.2.1 - Fusion des items non-inventaire dans `products` (un seul type de produit): ne lit plus que la table `products`
  *   1.2.0 - Ajout « En commande » (inv_on_order): quantité sur les AF actifs
  *           (ordered/partial), même logique que /api/inventory/reservations.
@@ -21,6 +23,7 @@
 
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '../../../lib/supabaseAdmin';
+import { loadOnOrderMap } from '../../../lib/utils/onOrder';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -95,29 +98,21 @@ export async function GET(request) {
 
     if (codes.length > 0) {
       const codeSet = new Set(codes);
-      const [prodRes, afRes] = await Promise.all([
+      const [prodRes, onOrderAll] = await Promise.all([
         supabaseAdmin
           .from('products')
           .select('product_id, stock_qty, cost_price, selling_price, is_non_inventory')
           .in('product_id', codes),
-        // « En commande »: quantités sur les AF actifs (ordered/partial), items en JSONB.
-        // Même logique que /api/inventory/reservations (clé = product_id || product_code).
-        supabaseAdmin
-          .from('supplier_purchases')
-          .select('items, status')
-          .in('status', ['ordered', 'partial']),
+        // « En commande »: reste à recevoir sur les AF actifs (in_order/ordered/partial),
+        // commandé − reçu par AF. Même règle que /api/inventory/reservations (lib/utils/onOrder.js).
+        loadOnOrderMap(supabaseAdmin),
       ]);
+      if (prodRes.error) throw new Error(`products: ${prodRes.error.message}`);
 
       // Somme « en commande » par code produit (uniquement les codes de notre liste).
       const onOrderMap = new Map();
-      (afRes.data || []).forEach((purchase) => {
-        (purchase.items || []).forEach((item) => {
-          const raw = item.product_id || item.product_code;
-          if (raw == null) return;
-          const key = String(raw).trim();
-          if (!codeSet.has(key)) return;
-          onOrderMap.set(key, (onOrderMap.get(key) || 0) + (parseFloat(item.quantity) || 0));
-        });
+      onOrderAll.forEach((qty, key) => {
+        if (codeSet.has(key)) onOrderMap.set(key, qty);
       });
 
       const invMap = new Map();
