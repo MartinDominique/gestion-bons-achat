@@ -8,9 +8,11 @@
  *                partir de 1700 px (avec « Se déconnecter » en texte), courriel dans l'infobulle
  *                du bouton; retour à la ligne en dernier recours. Mobile (< 640 px): logo et
  *                boutons compactés, « Se déconnecter » déplacé dans le menu « Plus ».
- * @version 2.6.1
- * @date 2026-12-05
+ * @version 2.7.0
+ * @date 2026-12-11
  * @changelog
+ *   2.7.0 - Pastille orange « À ajuster » sur l'onglet Inventaire (desktop + menu Plus; le bouton Plus
+ *           additionne À commander + À ajuster), rafraîchie à l'événement 'items-to-adjust-changed'
  *   2.6.1 - Fix: à 1024 px, « Param. » tombait sur une 2e ligne depuis la v2.6.0 (logo plus large sans
  *           sa marge négative). De 1024 à 1279 px: logo, icônes, texte et marges resserrés pour que les 10 modules
  *           tiennent sur une ligne même avec les pastilles Notes et Achat. Noms complets à partir
@@ -74,6 +76,7 @@ export default function Navigation() {
   const [showPlusMenu, setShowPlusMenu] = useState(false);
   const [urgentNotes, setUrgentNotes] = useState(0);
   const [orderCount, setOrderCount] = useState(0);
+  const [adjustCount, setAdjustCount] = useState(0);
 
   // Compteur de notes urgentes (échéance 0-1 jour) pour le badge.
   // Rechargé à chaque changement de page pour refléter les complétions.
@@ -103,6 +106,28 @@ export default function Navigation() {
       .catch(() => {});
     return () => {
       cancelled = true;
+    };
+  }, [user, pathname]);
+
+  // Compteur d'articles « À ajuster » (quantités d'inventaire à corriger) pour la pastille
+  // de l'onglet Inventaire. Rechargé à chaque page et dès qu'un bouton « À ajuster » est tapé
+  // (événement 'items-to-adjust-changed', voir components/adjust-list/AddToAdjustButton.js).
+  useEffect(() => {
+    let cancelled = false;
+    if (!user) return;
+    const load = () => {
+      fetch('/api/items-to-adjust?count=1')
+        .then((r) => r.json())
+        .then((json) => {
+          if (!cancelled && json.success) setAdjustCount(json.count || 0);
+        })
+        .catch(() => {});
+    };
+    load();
+    window.addEventListener('items-to-adjust-changed', load);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('items-to-adjust-changed', load);
     };
   }, [user, pathname]);
 
@@ -268,6 +293,11 @@ return (
                         {orderCount}
                       </span>
                     )}
+                    {id === 'inventaire' && adjustCount > 0 && (
+                      <span className="ml-1 xl:ml-2 inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-xs font-bold bg-orange-600 text-white" title={`${adjustCount} quantité(s) à ajuster`}>
+                        {adjustCount}
+                      </span>
+                    )}
                   </Link>
                 );
               })}
@@ -344,9 +374,9 @@ return (
               >
                 <MoreHorizontal className="w-5 h-5 sm:w-6 sm:h-6 mb-1" />
                 <span className="text-[10px] sm:text-xs leading-tight text-center">Plus</span>
-                {orderCount > 0 && (
+                {orderCount + adjustCount > 0 && (
                   <span className="absolute top-0.5 right-1 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full text-[10px] font-bold bg-orange-600 text-white">
-                    {orderCount}
+                    {orderCount + adjustCount}
                   </span>
                 )}
               </button>
@@ -427,6 +457,11 @@ return (
                     {id === 'achat-materiels' && orderCount > 0 && (
                       <span className="absolute top-1 right-2 inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-xs font-bold bg-orange-600 text-white">
                         {orderCount}
+                      </span>
+                    )}
+                    {id === 'inventaire' && adjustCount > 0 && (
+                      <span className="absolute top-1 right-2 inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded-full text-xs font-bold bg-orange-600 text-white">
+                        {adjustCount}
                       </span>
                     )}
                   </Link>

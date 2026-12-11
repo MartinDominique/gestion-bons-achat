@@ -3350,4 +3350,61 @@ voir le BL avant de l'accepter.
 
 ---
 
+## Inventaire — Liste « À Ajuster » (quantités à corriger plus tard, d'un coup) ✅ COMPLETE (2026-12-11)
+
+**Besoin (Martin, 2026-12-11):** « qté d'inventaire constamment à modifier ». Sur le terrain (BT/BL, Soumission,
+Achat, Inventaire), une quantité « En main » est fausse, mais la corriger tout de suite (fenêtre orange « Ajuster
+stock », un article à la fois) coupe le travail. Voulu: un bouton comme le panier « À commander » qui note l'article,
+une liste dans Gestion d'inventaire (sous-onglet « À Ajuster ») où tout se corrige **en quantité seulement**, et un
+voyant orange dans le menu du haut comme celui d'Achat.
+
+**Choix confirmés par Martin:** on tape la quantité **comptée** (l'écart est calculé, pas de +/−); la ligne
+**disparaît** après application (l'historique est déjà dans Inventaire → Historique des mouvements); **tap seul**
+au moment de noter (aucune quantité à taper sur le terrain).
+
+**Implémentation complétée (2026-12-11):**
+- [x] `supabase/migrations/20261211b_create_items_to_adjust.sql` — table `items_to_adjust` (code TEXTE **UNIQUE**,
+      snapshots description / unité, provenance `source_type` / `source_id` TEXTE / `source_number` / `client_name`,
+      note, RLS authenticated). **À exécuter dans Supabase Dashboard**
+- [x] `lib/utils/adjustList.js` (nouveau, pur) + `lib/utils/adjustList.test.js` (13 tests) — `parseCountedQuantity`
+      (virgule acceptée, jamais négatif), `computeAdjustment` (écart, IN/OUT, cible ≥ 0, sans dérive décimale),
+      `summarizeAdjustments`, `sourceLabel`, `adjustmentNote`, `adjustmentReference` (`AJ-AAMMJJ-nnn`)
+- [x] `app/api/items-to-adjust/route.js` — GET (liste + En main / description / unité / coûtant relus dans `products`,
+      `product_found`), `?count=1` (pastille), POST (marque un produit; 2e tap = provenance mise à jour, `merged`);
+      message explicite si la table n'existe pas
+- [x] `app/api/items-to-adjust/[id]/route.js` — PUT (note), DELETE (retirer sans ajuster)
+- [x] `app/api/items-to-adjust/apply/route.js` — POST `{ items: [{ id, counted_quantity }] }`: fiche **relue** avant
+      d'écrire, `stock_qty` = compté (écriture confirmée par `.select()`), mouvement `inventory_movements`
+      `reference_type = 'adjustment'` (IN/OUT, coûtant de la fiche, note « Liste À ajuster: compté 12 (était 9) ·
+      depuis BT-… · note »), ligne retirée; écart nul = retirée sans mouvement; erreur = ligne gardée + raison;
+      les autres articles sont traités quand même
+- [x] `components/adjust-list/AddToAdjustButton.js` (nouveau) — bouton « À ajuster » (icône balance, **sarcelle** pour
+      ne pas le confondre avec le panier orange), variantes icon / chip / full, 44 px, « Noté ✓ » / « Déjà noté » /
+      « Erreur », émet l'événement `items-to-adjust-changed`
+- [x] `components/work-orders/MaterialSelector.js` v1.15.0 (BT + BL, à côté du panier), `components/SoumissionsManager.js`
+      v2.10.0 (tableau + cartes), `components/SupplierPurchaseForms.js` v1.15.0 (Produits sélectionnés → colonne Actions,
+      provenance = N° de l'AF via `adjustSource`; ✕ à 44 px), `components/InventoryManager.js` v3.26.0 (chip à côté
+      de « À commander »)
+- [x] `components/adjust-list/AdjustListManager.js` (nouveau) — en-tête sarcelle (compteur, Actualiser, « Appliquer
+      tout (n à ajuster, n inchangés) »), tableau desktop / cartes mobile: code, description, « Noté depuis » (N° BT/BL/
+      Soumission/AF cliquable → panneau latéral, client, date), **En main**, champ **Compté** (pré-rempli, auto-sélection,
+      `inputmode="decimal"`, Entrée = appliquer), pastille d'écart (+3 vert / −2 rouge / = gris), « Appliquer »
+      (confirmation), poubelle (confirmation, sans ajuster); « Appliquer tout » = confirmation avec résumé; rapport
+      après application (`CI71: 9 → 12 (+3 UN)`); décimale sur unité comptée → confirmation (`confirmQuantity`)
+- [x] `app/(protected)/inventaire/page.js` v2.0.0 — onglets « Inventaire » | « À Ajuster (n) », `?onglet=ajuster`
+- [x] `components/Navigation.js` v2.7.0 — pastille orange sur « Inventaire » (desktop + grille du menu Plus); le
+      bouton « Plus » (cellulaire) additionne À commander + À ajuster; rafraîchie sans changer de page
+- [x] `app/api/cron/backup/route.ts` v3.6.0 — `items_to_adjust` ajoutée au backup
+
+**Règles:** le bouton « À ajuster » ne touche **jamais** le stock; seule la route `apply` l'écrit (serveur). Jamais de
+prix dans cette liste. Un mouvement = une quantité qui bouge (écart nul = aucun mouvement). Toute nouvelle page de
+liste produit devrait offrir le bouton à côté du panier.
+
+**Vérifié:** `npm test` (102 tests), `next build` (routes `ƒ` dynamiques), Playwright avec API simulée (desktop 1280 px,
+cellulaire 390 px sans défilement horizontal, application d'un lot, rapport, pastilles mises à jour).
+
+Migration `20261211b_create_items_to_adjust.sql` **appliquée** (2026-12-11). **Reste:** test réel sur la tablette.
+
+---
+
 *Document genere le 2026-02-05, mis a jour le 2026-12-11 par Claude AI*

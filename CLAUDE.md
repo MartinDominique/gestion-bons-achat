@@ -431,7 +431,7 @@ const total = subtotal + tps + tvq;
 
 /(protected)/bons-achat          → Gestion BA Client
 /(protected)/achat-materiels     → Achats Fournisseurs (AF)
-/(protected)/inventaire          → Gestion inventaire
+/(protected)/inventaire          → Gestion inventaire (2 onglets: Inventaire | À Ajuster; `?onglet=ajuster`)
 /(protected)/soumissions         → Soumissions/devis
 /(protected)/statistiques        → Rapports & Statistiques de Ventes
 /(protected)/facturation         → Module Facturation (À facturer + Factures)
@@ -473,6 +473,9 @@ const total = subtotal + tps + tvq;
 /api/items-to-order                    → Liste À Commander (GET par statut, enrichi inventaire vivant qté/en commande/coûtant/vendant + POST ajout enrichi/fusion)
 /api/items-to-order/[id]               → GET/PUT/DELETE item à commander
 /api/items-to-order/mark-ordered       → Marque un lot commandé + lie l'AF (après création AF)
+/api/items-to-adjust                   → Liste « À Ajuster » (GET enrichi En main vivant / `?count=1` pastille, POST marquer un produit: 1 ligne par code)
+/api/items-to-adjust/[id]              → PUT note / DELETE retirer sans ajuster
+/api/items-to-adjust/apply             → POST quantités comptées: stock_qty mis à jour (relu avant écriture) + mouvement 'adjustment' + ligne retirée
 /api/statistics                        → Rapports & Statistiques de ventes (GET avec filtres) — v2: la facture fait foi, sinon estimation complète; calcul dans lib/services/statistics-data.js
 /api/statistics/financial              → Statistiques financières (GET: par mois, par client, en attente)
 /api/settings                          → Paramètres globaux (GET + PUT, singleton id=1)
@@ -520,6 +523,7 @@ lib/utils/holidays.js               → Jours fériés Québec (calcul dynamique
 lib/utils/priceShift.js             → Décalage historique prix (3 niveaux)
 lib/utils/paymentDelay.js           → Retard d'une facture À UNE DATE (relevé OU paiement) + intérêt simple — source unique, pur, testé
 lib/utils/currency.js               → Conversion USD→CAD (taux + frais bancaires), cost_price toujours en CAD
+lib/utils/adjustList.js             → Liste « À Ajuster »: quantité comptée → écart (IN/OUT, cible ≥ 0), note et N° AJ- du mouvement — pur, testé
 lib/constants/paymentTerms.js       → Source unique conditions de paiement (liste, défaut, échéance) + mention d'intérêts (Soum./Facture/État de compte — jamais BT/BL)
 lib/utils/productSearch.js          → Recherche produits tolérante (tirets/accents ignorés)
 lib/services/product-associations.js → Helpers serveur items associés (lookupProducts par code, normalizeCode)
@@ -544,6 +548,8 @@ components/delivery-notes/DeliveryNoteShipPreview.js → Page « Expédition san
 components/delivery-notes/DeliveryNoteShipSheet.js  → Bordereau pliable en HTML (feuille lettre, même mise en page que le PDF addPackingHeader)
 components/order-list/OrderListManager.js     → Page « À Commander » (2 vues, groupement fournisseur, Créer AF)
 components/order-list/AddToOrderButton.js     → Bouton réutilisable « + À commander » (BT/BL/Soum./Inventaire)
+components/adjust-list/AddToAdjustButton.js   → Bouton « À ajuster » (balance, sarcelle): note un produit dont la qté d'inventaire est fausse (BT/BL/Soum./AF/Inventaire)
+components/adjust-list/AdjustListManager.js   → Onglet Inventaire → « À Ajuster »: En main vivant, qté comptée, écart, Appliquer / Appliquer tout, poubelle
 components/SupplierPurchaseManager.js         → Gestion AF + bouton Réception directe
 components/SupplierPurchaseServices.js        → Services recherche produits, hooks AF
 components/SupplierReceiptModal.js            → Réception AF (partielle/complète)
@@ -681,6 +687,28 @@ user_id, created_at, updated_at
 **Flux commande:** sélection → « Créer l'AF » (sessionStorage `af-prefill`) → onglet AF pré-rempli → à la sauvegarde, items passés en `ordered` + lien `supplier_purchase_id/number`.
 **Marquage robuste (2026-08-06):** à la sauvegarde d'un AF, les items en attente sont marqués `ordered` par leur `id` explicite (flux « Créer l'AF ») ET, pour un **nouvel** AF, par correspondance de `product_code` avec les articles de l'AF — donc un AF construit **manuellement** vide aussi la liste. Voir `mark-ordered` v1.1.0 + `markOrderedForPurchase` (SupplierPurchaseHooks).
 **RLS:** authenticated (liste partagée, comme notes/factures).
+
+### items_to_adjust (Liste À Ajuster)
+```sql
+id (UUID), product_code (TEXT UNIQUE), description, unit,     -- snapshots (la liste relit la fiche)
+source_type ('work_order'|'delivery_note'|'submission'|'supplier_purchase'|'inventory'|'manual'),
+source_id (TEXT), source_number, client_name, notes,
+user_id, created_at, updated_at
+```
+**But:** « la qté d'inventaire est fausse, je corrige plus tard ». Un tap sur le bouton « À ajuster » (balance, à côté
+du panier « À commander ») dans BT/BL, Soumission, AF ou Inventaire note le produit; **rien ne change dans le stock**.
+Inventaire → onglet **« À Ajuster »** (pastille orange, aussi sur l'onglet Inventaire de la navigation): En main relu,
+champ **Compté** (pré-rempli, auto-sélection, clavier numérique), écart calculé (+3 / −2), « Appliquer » par ligne ou
+« Appliquer tout » (confirmation avec résumé). **Quantités seulement**, jamais les prix.
+**Application (serveur, supabaseAdmin):** fiche relue avant l'écriture → `products.stock_qty` = compté (jamais < 0),
+mouvement `inventory_movements` `reference_type = 'adjustment'` (IN/OUT, N° `AJ-AAMMJJ-nnn`, note « Liste À ajuster:
+compté 12 (était 9) · depuis BT-… »), puis la ligne **disparaît** (pas d'historique ici: il est dans l'Historique des
+mouvements). Écart nul = ligne retirée sans mouvement. Poubelle = retirer sans ajuster. Un produit introuvable reste
+dans la liste avec la raison.
+**Un seul exemplaire par code** (UNIQUE): un 2e tap met à jour la provenance (« Déjà noté »).
+**Pastille:** `GET /api/items-to-adjust?count=1`; l'événement navigateur `items-to-adjust-changed` (émis par le bouton
+et la liste) la rafraîchit sans changer de page. Le bouton « Plus » (cellulaire) additionne À commander + À ajuster.
+**Calculs:** `lib/utils/adjustList.js` (pur, testé). **RLS:** authenticated. **Backup:** v3.6.0.
 
 ### product_associations (Items associés « As »)
 ```sql
@@ -1498,6 +1526,25 @@ CRON_SECRET                   # Auth pour cron jobs
       `bons-travail/page.js` v2.11.0); lien « PDF » en secours. **Règle:** la feuille HTML
       (`DeliveryNoteShipSheet.js`) et `addPackingHeader()` du PDF doivent rester identiques: toute
       modification de l'un se reporte sur l'autre
+
+55. ~~**Liste « À Ajuster » (quantités d'inventaire à corriger plus tard)**~~ - ✅ COMPLÉTÉ (2026-12-11)
+    - Besoin (Martin): les quantités d'inventaire sont constamment à corriger; au lieu de le faire une à une sur
+      place, noter l'article d'un tap (comme le panier « À commander ») puis tout corriger d'un coup au bureau
+    - `supabase/migrations/20261211b_create_items_to_adjust.sql` — table `items_to_adjust` (UNIQUE par code, RLS)
+    - `lib/utils/adjustList.js` + `adjustList.test.js` (13 tests) — écart compté − en main, note, N° AJ-
+    - `app/api/items-to-adjust/route.js` (GET enrichi / `?count=1` / POST), `[id]/route.js` (PUT note, DELETE),
+      `apply/route.js` (POST: stock relu, `stock_qty` confirmé par `.select()`, mouvement `adjustment`, ligne retirée)
+    - `components/adjust-list/AddToAdjustButton.js` (nouveau, balance sarcelle, « Noté ✓ » / « Déjà noté ») dans
+      `MaterialSelector.js` v1.15.0 (BT + BL), `SoumissionsManager.js` v2.10.0, `SupplierPurchaseForms.js` v1.15.0
+      (colonne Actions, provenance = N° d'AF), `InventoryManager.js` v3.26.0
+    - `components/adjust-list/AdjustListManager.js` (nouveau) + `app/(protected)/inventaire/page.js` v2.0.0 (2 onglets)
+    - `components/Navigation.js` v2.7.0 — pastille orange sur « Inventaire » (desktop + menu Plus)
+    - `app/api/cron/backup/route.ts` v3.6.0 — table ajoutée au backup
+    - Décisions (Martin, 2026-12-11): quantité **comptée** (pas +/−), la ligne **disparaît** après application
+      (historique = mouvements d'inventaire), **tap seul** sans saisie de quantité. Le bouton orange « Ajuster stock »
+      des fenêtres BT/BL (item 43) reste pour une correction immédiate
+    - Vérifié: `npm test` (102), `next build`, Playwright (desktop 1280 + cellulaire 390, API simulée)
+    - Migration `20261211b_create_items_to_adjust.sql` **appliquée** (2026-12-11). **Reste:** test réel sur la tablette
 
 ### À faire (priorité utilisateur)
 6. **Statut soumissions** - Import partiel + changement auto "Acceptée" + ref croisée BA
