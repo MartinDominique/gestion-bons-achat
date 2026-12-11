@@ -1,9 +1,11 @@
 /**
  * @file app/bons-travail/bl/[id]/modifier/page.js
  * @description Page d'édition d'un Bon de Livraison (BL) existant
- * @version 1.0.1
- * @date 2026-10-09
+ * @version 1.1.0
+ * @date 2026-12-11
  * @changelog
+ *   1.1.0 - handleSave(data, status, { stay }): avec stay, pas de redirection ni de toast
+ *           (expédition sans signature: le formulaire enchaîne avec /ship puis le PDF)
  *   1.0.1 - Mode sombre: encadré d'erreur, page « introuvable », liste de contrôle, bandeau d'en-tête orange
  *   1.0.0 - Version initiale
  */
@@ -110,7 +112,7 @@ export default function ModifierBonLivraisonPage({ params }) {
     return toast;
   };
 
-  const handleSave = async (deliveryNoteData, status) => {
+  const handleSave = async (deliveryNoteData, status, options = {}) => {
     if (!navigator.onLine) {
       showToast('Pas de connexion internet!\n\nImpossible de sauvegarder.', 'error', 5000);
       return;
@@ -147,7 +149,9 @@ export default function ModifierBonLivraisonPage({ params }) {
       const responseData = await response.json();
       const savedDeliveryNote = responseData.success ? responseData.data : responseData;
 
-      if (status !== 'ready_for_signature') {
+      if (options.stay) {
+        showToast('Sauvegardé', 'success', 1000);
+      } else if (status !== 'ready_for_signature') {
         showToast('Sauvegardé avec succès!', 'success', 2000);
         setTimeout(() => {
           router.push('/bons-travail');

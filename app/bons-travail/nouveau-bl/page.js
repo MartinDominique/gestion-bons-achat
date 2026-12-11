@@ -1,9 +1,11 @@
 /**
  * @file app/bons-travail/nouveau-bl/page.js
  * @description Page de création d'un nouveau Bon de Livraison (BL)
- * @version 1.1.1
- * @date 2026-10-09
+ * @version 1.2.0
+ * @date 2026-12-11
  * @changelog
+ *   1.2.0 - handleSave(data, status, { stay }): avec stay, pas de redirection ni de toast
+ *           (expédition sans signature: le formulaire enchaîne avec /ship puis le PDF)
  *   1.1.1 - Mode sombre: titre et sous-titre de la page
  *   1.1.0 - Fix: utiliser PUT après première sauvegarde pour éviter les doublons.
  *           Quand le BL est déjà créé (savedBlId), les sauvegardes suivantes
@@ -27,7 +29,7 @@ export default function NouveauBonLivraisonPage() {
   // Ref pour éviter les doublons: après le premier POST, on fait des PUT
   const savedBlIdRef = useRef(null);
 
-  const handleSave = async (deliveryNoteData, status) => {
+  const handleSave = async (deliveryNoteData, status, options = {}) => {
     if (saving) {
       toast.error('Sauvegarde déjà en cours...', { duration: 2000 });
       return;
@@ -85,7 +87,9 @@ export default function NouveauBonLivraisonPage() {
         setHasSaved(true);
         setHasChanges(false);
 
-        if (status !== 'ready_for_signature') {
+        if (options.stay) {
+          // Expédition sans signature: le formulaire poursuit (ship + PDF), pas de redirection
+        } else if (status !== 'ready_for_signature') {
           toast.success('Bon de livraison sauvegardé!', {
             duration: 3000,
             style: { background: '#10b981', color: '#fff', fontSize: '14px', fontWeight: '600' },

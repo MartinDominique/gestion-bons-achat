@@ -451,7 +451,9 @@ const total = subtotal + tps + tvq;
 /api/delivery-notes/[id]              → GET/PUT/DELETE BL individuel
 /api/delivery-notes/[id]/send-email    → Envoi email BL + inventaire OUT + suivi BA
 /api/delivery-notes/[id]/signature     → Capture signature BL
-/api/delivery-notes/[id]/complete-signature → Complétion signature + changement statut
+/api/delivery-notes/[id]/complete-signature → Complétion signature + changement statut (finalisation partagée: lib/services/delivery-note-finalize.js)
+/api/delivery-notes/[id]/ship          → Expédition SANS signature (colis): BL finalisé comme à la signature, sans signature
+/api/delivery-notes/[id]/pdf           → PDF du BL pour impression (bordereau pliable si expédié sans signature)
 /api/delivery-notes/[id]/public        → Accès public BL (vue client sans auth)
 /api/purchase-orders                   → CRUD BA Client
 /api/purchase-orders/[id]/send-confirmation → Envoi BCC (confirmation commande)
@@ -506,6 +508,7 @@ const total = subtotal + tps + tvq;
 lib/services/email-service.js       → Génération PDF + envoi email (BT + BL + rapports)
 lib/services/pdf-common.js          → En-tête/footer PDF standardisé
 lib/services/client-signature.js    → Gestion signatures (BT + BL)
+lib/services/delivery-note-finalize.js → Finalisation d'un BL (stock, suivi BA, backorder, courriel) partagée signature / expédition sans signature
 lib/services/statement-data.js      → État de compte à une date donnée (as_of), partagé écran/PDF/courriel
 lib/services/daily-purchase-report.js → Rapport quotidien des achats (HTML courriel Gmail mobile + desktop, alertes 🔴/🟠 en texte, date du Québec) — tests: npm test
 lib/services/billing-group.js       → Compte payeur commun: fiches client regroupées pour l'état de compte (loadBillingMap)
@@ -617,7 +620,8 @@ items (JSONB), subtotal, tps, tvq, total_amount, status
 ```sql
 id, bl_number, client_id, client_name, linked_po_id, invoice_id,
 delivery_date, delivery_description, status,
-is_prix_jobe, signature_data, signature_timestamp,
+is_prix_jobe, no_signature,   -- no_signature: expédié sans signature du client (colis / pochette)
+signature_data, signature_timestamp,
 client_signature_name, recipient_emails (JSONB),
 parent_bl_id, child_bl_id,
 user_id, created_at, updated_at
@@ -1467,6 +1471,19 @@ CRON_SECRET                   # Auth pour cron jobs
       noms complets ≥ 1800 px. **Règles:** une nouvelle page de saisie plein écran s'ajoute à `OPAQUE_ROUTES`; un élément
       d'une liste qui doit rester opaque sans être `fixed` / `absolute` / `sticky` reçoit une de ces classes ou un fond autre
       que `bg-white` / `gray-50` / `gray-100` / `dark:bg-gray-800|900|950`
+
+54. ~~**BL: expédition SANS signature (colis / pochette « bordereau d'expédition »)**~~ - ✅ COMPLÉTÉ (2026-12-11)
+    - Case « Expédition sans signature (colis / pochette) » du formulaire BL → bouton « Expédier et imprimer »:
+      BL finalisé sans signature (`delivery_notes.no_signature`, migration `20261211`, **appliquée**) avec le
+      même flux que la signature (stock sorti, suivi BA, B/O, courriel → `sent` / `pending_send`), puis PDF
+      « bordereau pliable » ouvert pour impression: plié en 3 puis en 2, l'en-tête et « LIVRER À » (quart
+      supérieur gauche) restent visibles dans la pochette ≈ 4½ × 3½ po
+    - `lib/services/delivery-note-finalize.js` (nouveau, partagé par `complete-signature` v1.7.0 et `ship`),
+      `app/api/delivery-notes/[id]/ship` + `[id]/pdf` (nouveaux), `email-service.js` v3.5.0
+      (`addPackingHeader`), `DeliveryNoteForm.js` v3.7.0, `bons-travail/page.js` v2.10.0 (bouton « Imprimer »
+      sur tout BL finalisé + badge « Sans sign. »). Détail: RECOMMANDATIONS.md
+    - **Règle:** toute finalisation d'un BL (signature ou non) passe par `finalizeDeliveryNote()`; ne jamais
+      dupliquer la sortie de stock / le B/O dans une route. Aucun nouveau statut: `no_signature` est une marque
 
 ### À faire (priorité utilisateur)
 6. **Statut soumissions** - Import partiel + changement auto "Acceptée" + ref croisée BA

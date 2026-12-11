@@ -3279,6 +3279,54 @@ Deux calculs côté client ignoraient en plus le statut `in_order` (déjà corri
   de 1024 à 1279 px, noms complets à partir de 1800 px. Mesuré: 1 ligne de 1024 à 1920 px avec pastilles Notes + Achat à 2 chiffres
 - Vérifié en Chromium (session + données factices): BT/BL, Notes, BA, Facturation, Inventaire, nouveau BT; tablette, cellulaire, desktop
 
+## BL — Expédition SANS signature (colis / pochette « bordereau d'expédition ») ✅ COMPLETE (2026-12-11)
+
+**Besoin (Martin, 2026-12-11):** quelques fois par mois, un BL part dans une boîte de livraison sans que le
+client soit présent pour signer. Il faut faire le BL, l'imprimer, le plier en 3 puis en 2 (≈ 4¼ × 3⅔ po) et
+le glisser dans la pochette autocollante « Bordereau d'expédition ci-inclus » (≈ 4½ × 3½ po) collée sur la
+boîte, avec l'en-tête Services TMT et l'adresse de livraison du client visibles.
+
+**Implémentation complétée (2026-12-11):**
+- [x] `supabase/migrations/20261211_add_delivery_notes_no_signature.sql` — `delivery_notes.no_signature`
+      BOOLEAN (défaut false), **appliquée**
+- [x] `lib/services/delivery-note-finalize.js` (nouveau) — `loadDeliveryNote()` + `finalizeDeliveryNote()`:
+      sortie de stock (anti-doublon), `delivered_quantity` du BA, BL de suivi backorder, courriel client +
+      bureau (sent / pending_send), PDF joint au BA — logique extraite de `complete-signature` (v1.7.0,
+      même flux, mêmes réponses) et partagée avec l'expédition sans signature
+- [x] `app/api/delivery-notes/[id]/ship/route.js` (nouveau) — POST: BL `draft` / `ready_for_signature` →
+      `signed` + `no_signature = true` (aucune signature), puis finalisation identique à la signature; 409 si
+      déjà signé / envoyé; repli + `warning` si la colonne manque
+- [x] `app/api/delivery-notes/[id]/pdf/route.js` (nouveau) — GET: PDF du BL en ligne (impression), même PDF
+      que le courriel; `?download=1`
+- [x] `lib/services/email-service.js` v3.5.0 — `DeliveryNotePDFService.addPackingHeader()`: mise en page
+      « bordereau pliable » quand `no_signature`: quart supérieur **gauche** = logo + coordonnées + « LIVRER À »
+      (nom 13 pt, adresse 10,5 pt, à l'attention de, tél.), quart supérieur **droit** = BON DE LIVRAISON, N°,
+      date, BA client, encadré « EXPÉDIÉ SANS SIGNATURE — COLIS », description; matériaux sous le premier pli
+      (93 mm); repères de pliage gris en marge (1/3, 2/3 de la hauteur; milieu de la largeur); zone de
+      signature remplacée par `addNoSignatureNotice()` (mention + clause de propriété)
+- [x] `components/delivery-notes/DeliveryNoteForm.js` v3.7.0 — case « Expédition sans signature (colis /
+      pochette) » sous Prix Jobé; cochée, le bouton bleu « Présenter » devient « Expédier et imprimer »
+      (confirmation explicite: stock sorti, BL finalisé, courriel) → sauvegarde → `/ship` → PDF ouvert dans un
+      onglet ouvert **dans le geste** (tablette: pas de blocage de fenêtre) → retour à la liste; bouton
+      « Imprimer » sur tout BL finalisé; badge « Sans signature »
+- [x] `app/bons-travail/nouveau-bl/page.js` v1.2.0 + `bl/[id]/modifier/page.js` v1.1.0 — `handleSave(data,
+      status, { stay })` sans redirection
+- [x] `app/api/delivery-notes/route.js` v1.4.0 (POST + liste) et `[id]/route.js` v1.4.0 (PUT, modifiable
+      seulement avant la finalisation) — `no_signature`, repli si la colonne manque
+- [x] `app/bons-travail/page.js` v2.10.0 — bouton « Imprimer » (PDF) sur tout BL signé / en attente / envoyé
+      (desktop + cartes mobile, 44 px), badge « Sans sign. »
+
+**Pliage:** lettre 8½ × 11 → pli en 3 (panneaux de 3⅔ po) le panneau du HAUT à l'extérieur → pli en 2 dans la
+largeur (4¼ po). Face 1 = en-tête + LIVRER À; face 2 = N° / date / BA / description.
+
+**Décisions:** statuts existants réutilisés (`signed` → `sent` / `pending_send`), aucun nouveau statut; la
+mention « sans signature » est une colonne, visible dans la liste, le formulaire et le PDF. Le courriel part
+comme pour une signature (destinataires cochés + bureau); sans destinataire coché: copie bureau seulement.
+Le PDF du BL « sans signature » est le même pour le courriel, le BA (onglet Docs) et l'impression.
+Vérifié: PDF rendu en image (bordereau + BL standard inchangé), `next build`, `npm test`.
+
+**Reste:** test réel sur tablette (impression depuis le PDF ouvert dans l'onglet) et avec la vraie pochette.
+
 ---
 
-*Document genere le 2026-02-05, mis a jour le 2026-12-09 par Claude AI*
+*Document genere le 2026-02-05, mis a jour le 2026-12-11 par Claude AI*

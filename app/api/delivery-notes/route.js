@@ -4,9 +4,11 @@
  *              - POST: Créer un nouveau BL (avec support backorder)
  *              - GET: Lister les BL avec filtres et pagination
  *              - DELETE: Supprimer un BL (nettoie child_bl_id du parent)
- * @version 1.3.0
- * @date 2026-03-04
+ * @version 1.4.0
+ * @date 2026-12-11
  * @changelog
+ *   1.4.0 - no_signature (expédition sans signature): accepté au POST (repli sans la colonne
+ *           si la migration 20261211 n'est pas appliquée) et renvoyé dans la liste GET
  *   1.3.0 - Fix: INSERT matériaux résilient — retry sans colonnes BO si INSERT échoue
  *           (migration pas encore appliquée), meilleur feedback erreur
  *   1.2.1 - Fix: permettre quantité 0 dans matériaux (|| 1 convertissait 0 en 1)
@@ -106,6 +108,7 @@ export async function POST(request) {
       status: status || 'draft',
       recipient_emails: recipient_emails || [],
       is_prix_jobe: body.is_prix_jobe || false,
+      no_signature: body.no_signature === true,
     };
 
     // Support backorder: lien vers BL parent
@@ -113,11 +116,22 @@ export async function POST(request) {
       deliveryNoteData.parent_bl_id = parseInt(body.parent_bl_id);
     }
 
-    const { data: deliveryNote, error: deliveryNoteError } = await supabaseAdmin
+    let { data: deliveryNote, error: deliveryNoteError } = await supabaseAdmin
       .from('delivery_notes')
       .insert([deliveryNoteData])
       .select()
       .single();
+
+    // Repli: colonne no_signature absente (migration 20261211 non appliquée)
+    if (deliveryNoteError && /no_signature/i.test(deliveryNoteError.message || '')) {
+      console.warn('Colonne no_signature absente, insertion sans:', deliveryNoteError.message);
+      const { no_signature, ...withoutFlag } = deliveryNoteData;
+      ({ data: deliveryNote, error: deliveryNoteError } = await supabaseAdmin
+        .from('delivery_notes')
+        .insert([withoutFlag])
+        .select()
+        .single());
+    }
 
     if (deliveryNoteError) {
       console.error('Erreur création delivery_note:', deliveryNoteError);
@@ -244,6 +258,7 @@ export async function GET(request) {
         invoice_id,
         parent_bl_id,
         child_bl_id,
+        no_signature,
         client:clients(id, name),
         linked_po:purchase_orders(id, po_number),
         materials:delivery_note_materials(id)
