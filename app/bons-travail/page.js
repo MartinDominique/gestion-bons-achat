@@ -6,9 +6,12 @@
  *              - Actions: modifier, supprimer, envoyer
  *              - Statistiques combinées
  *              - Badge BO et indicateur BL de suivi
- * @version 2.9.1
- * @date 2026-12-05
+ * @version 2.10.0
+ * @date 2026-12-11
  * @changelog
+ *   2.10.0 - BL: bouton « Imprimer » (PDF du BL, bordereau pliable si expédié sans signature) sur
+ *            tout BL finalisé (signé / en attente / envoyé), tableau desktop + cartes mobile (44 px);
+ *            badge « Sans sign. » pour un BL expédié sans signature du client
  *   2.9.1 - Retrait des boutons redondants avec le clic sur la ligne (oeil « Voir » et crayon « Modifier » du tableau desktop)
  *   2.9.0 - Uniformisation des listes: clic sur la ligne = ouvrir (lib/utils/rowClick.js); les boutons de la ligne gardent leur action (tableau desktop; les cartes mobile l'avaient déjà)
  *   2.8.0 - Indicateur facture: pastille violette + mention « Varia » (BT/BL fermé par déduction,
@@ -32,7 +35,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Plus, Calendar, Clock, User, FileText, Trash2, Send, Search, Truck, Package, DollarSign } from 'lucide-react';
+import { Plus, Calendar, Clock, User, FileText, Trash2, Send, Search, Truck, Package, DollarSign, Printer } from 'lucide-react';
 import ConnectionStatus from '../../components/ConnectionStatus';
 import { invoiceIndicator, isDeduction, DEDUCTION_LABEL } from '../../lib/constants/deduction';
 import { rowClick, ROW_CLICK_CLASS } from '../../lib/utils/rowClick';
@@ -344,6 +347,12 @@ export default function BonsTravailPage() {
   };
 
   // Modifier
+  // PDF du BL (bordereau pliable si expédié sans signature) dans un nouvel onglet
+  const canPrintBL = (item) => item._type === 'bl' && ['signed', 'pending_send', 'sent'].includes(item.status);
+  const handlePrintBL = (item) => {
+    window.open(`/api/delivery-notes/${item.id}/pdf?t=${Date.now()}`, '_blank');
+  };
+
   const handleEdit = (item) => {
     if (item._type === 'bt') {
       router.push(`/bons-travail/${item.id}/modifier`);
@@ -676,8 +685,24 @@ export default function BonsTravailPage() {
                               Suite
                             </span>
                           )}
+                          {isBL && item.no_signature && (
+                            <span className="bg-teal-100 dark:bg-teal-900/40 text-teal-700 dark:text-teal-300 text-[10px] font-bold px-1.5 py-0.5 rounded" title="Expédié sans signature du client (colis)">
+                              Sans sign.
+                            </span>
+                          )}
                         </div>
                         <div className="flex items-center gap-2">
+                          {canPrintBL(item) && (
+                            <button
+                              type="button"
+                              onClick={() => handlePrintBL(item)}
+                              className="w-11 h-11 -my-2 flex items-center justify-center rounded-lg text-teal-700 dark:text-teal-300 hover:bg-teal-50 dark:hover:bg-teal-900/30"
+                              title="Imprimer le BL (PDF)"
+                              aria-label="Imprimer le BL"
+                            >
+                              <Printer size={18} />
+                            </button>
+                          )}
                           {['signed', 'completed', 'sent'].includes(item.status) && (() => {
                             const ind = invoiceIndicator(item.invoice_id);
                             return (
@@ -801,6 +826,11 @@ export default function BonsTravailPage() {
                                   Suite
                                 </span>
                               )}
+                              {isBL && item.no_signature && (
+                                <span className="bg-teal-100 dark:bg-teal-900/40 text-teal-700 dark:text-teal-300 text-[10px] font-bold px-1.5 py-0.5 rounded" title="Expédié sans signature du client (colis)">
+                                  Sans sign.
+                                </span>
+                              )}
                             </div>
                           </td>
                           <td className="px-6 py-4">
@@ -835,6 +865,16 @@ export default function BonsTravailPage() {
                           </td>
                           <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                             <div className="flex items-center justify-end space-x-2">
+                              {canPrintBL(item) && (
+                                <button
+                                  type="button"
+                                  onClick={() => handlePrintBL(item)}
+                                  className="bg-teal-100 dark:bg-teal-900/40 text-teal-700 dark:text-teal-300 hover:bg-teal-200 dark:hover:bg-teal-900/60 p-2 rounded-lg transition-all duration-200"
+                                  title="Imprimer le BL (PDF)"
+                                >
+                                  <Printer size={16} />
+                                </button>
+                              )}
                               {canDelete(item.status) && (
                                 <button
                                   onClick={(e) => { e.stopPropagation(); handleDelete(item); }}

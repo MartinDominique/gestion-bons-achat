@@ -9,9 +9,14 @@
  *              - Matériaux (réutilise MaterialSelector)
  *              - Support Backorder (BO): colonnes commandé/livré/BO, bandeau, liens parent/child
  *              Mobile-first: 95% usage tablette/mobile
- * @version 3.6.0
- * @date 2026-11-19
+ * @version 3.7.0
+ * @date 2026-12-11
  * @changelog
+ *   3.7.0 - Expédition SANS signature (colis / pochette): case « Expédition sans signature »
+ *           (sous Prix Jobé). Cochée, le bouton bleu devient « Expédier et imprimer »:
+ *           confirmation → sauvegarde → POST /api/delivery-notes/[id]/ship (stock sorti, BA,
+ *           backorder, courriel) → PDF « bordereau pliable » ouvert dans un nouvel onglet pour
+ *           impression. Bouton « Imprimer » (PDF) sur tout BL finalisé, badge « Sans signature ».
  *   3.6.0 - Avis « produit en double » au haut de la section « Matériaux livrés »: bandeau rose
  *           listant les produits présents sur plus d'une ligne (tableau B/O + items manuels
  *           confondus); lignes concernées surlignées + pastille « ×n ». Signalement seulement.
@@ -79,7 +84,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Package, Calendar, FileText, User, Mail,
-  Save, Eye, X, Plus, Truck, PenTool, Check, AlertTriangle, Link2, Trash2, Search
+  Save, Eye, X, Plus, Truck, PenTool, Check, AlertTriangle, Link2, Trash2, Search, Printer
 } from 'lucide-react';
 import ClientModal from '../ClientModal';
 import MaterialSelector from '../work-orders/MaterialSelector';
@@ -99,6 +104,7 @@ export default function DeliveryNoteForm({
 }) {
   const router = useRouter();
   const isEdit = mode === 'edit';
+  const isFinalized = ['signed', 'sent', 'pending_send'].includes(deliveryNote?.status);
 
   // =============================================
   // STATE
@@ -131,6 +137,9 @@ export default function DeliveryNoteForm({
 
   // Options
   const [isPrixJobe, setIsPrixJobe] = useState(false);
+  // Expédition sans signature (colis / pochette « bordereau d'expédition »)
+  const [noSignature, setNoSignature] = useState(false);
+  const [shipping, setShipping] = useState(false);
 
   // =============================================
   // HELPERS: Sélection emails par noms de champs
@@ -244,6 +253,7 @@ export default function DeliveryNoteForm({
       setDeliveryDate(deliveryNote.delivery_date || new Date().toISOString().split('T')[0]);
       setDeliveryDescription(deliveryNote.delivery_description || '');
       setIsPrixJobe(deliveryNote.is_prix_jobe || false);
+      setNoSignature(deliveryNote.no_signature === true);
       setSavedId(deliveryNote.id);
 
       // Restaurer les emails sélectionnés
@@ -522,6 +532,7 @@ export default function DeliveryNoteForm({
         return mat;
       }),
       is_prix_jobe: isPrixJobe,
+      no_signature: noSignature,
       recipient_emails: getSelectedEmailAddresses(),
     };
     // Lien parent BL si c'est un suivi BO
@@ -842,6 +853,100 @@ export default function DeliveryNoteForm({
   };
 
   // =============================================
+  // EXPÉDITION SANS SIGNATURE (colis / pochette)
+  // Sauvegarde → ship (stock, BA, BO, courriel) → PDF pliable à imprimer
+  // =============================================
+
+  const openPdf = (blId) => {
+    const url = `/api/delivery-notes/${blId}/pdf?t=${Date.now()}`;
+    const win = window.open(url, '_blank');
+    if (!win) {
+      // Bloqué par le navigateur: on reste sur la page avec un lien
+      toast((t) => (
+        <span>
+          PDF prêt.{' '}
+          <a href={url} target="_blank" rel="noreferrer" className="underline font-semibold" onClick={() => toast.dismiss(t.id)}>
+            Ouvrir le bordereau
+          </a>
+        </span>
+      ), { duration: 15000 });
+    }
+    return win;
+  };
+
+  const handleShipWithoutSignature = async () => {
+    if (!clientId) {
+      alert('Veuillez sélectionner un client avant d\'expédier.');
+      return;
+    }
+    if (materials.length === 0) {
+      alert('Ajoutez au moins un matériau avant d\'expédier.');
+      return;
+    }
+    const recipients = getSelectedEmailAddresses().filter(e => !String(e).startsWith('__fields:'));
+    const msg = 'Expédier ce bon de livraison SANS signature du client ?\n\n'
+      + '• Le stock des matériaux sera sorti de l\'inventaire\n'
+      + '• Le BL sera finalisé (plus modifiable)\n'
+      + (recipients.length > 0
+        ? `• Courriel envoyé à: ${recipients.join(', ')} (+ bureau)\n`
+        : '• Aucun courriel client (copie bureau seulement)\n')
+      + '• Le bordereau pliable s\'ouvrira pour impression';
+    if (!window.confirm(msg)) return;
+
+    // Onglet ouvert DANS le geste utilisateur (sinon bloqué sur tablette), rempli à la fin
+    const pdfWindow = window.open('', '_blank');
+    if (pdfWindow) {
+      pdfWindow.document.write('<p style="font-family:sans-serif;padding:20px">Préparation du bordereau…</p>');
+    }
+
+    setShipping(true);
+    try {
+      const payload = buildPayload();
+      payload.status = 'draft';
+      payload.no_signature = true;
+      const saved = await onSave(payload, 'draft', { stay: true });
+      const blId = saved?.id || savedId || deliveryNote?.id;
+      if (!blId) {
+        if (pdfWindow) pdfWindow.close();
+        return; // onSave a déjà affiché l'erreur
+      }
+      setSavedId(blId);
+
+      const res = await fetch(`/api/delivery-notes/${blId}/ship`, { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.success) {
+        if (pdfWindow) pdfWindow.close();
+        alert('Expédition impossible: ' + (data.error || `Erreur serveur (${res.status})`));
+        return;
+      }
+
+      const url = `/api/delivery-notes/${blId}/pdf?t=${Date.now()}`;
+      if (pdfWindow) {
+        pdfWindow.location.href = url;
+      } else {
+        openPdf(blId);
+      }
+
+      setCurrentBLStatus(data.status);
+      if (data.warning) alert(data.warning);
+      const sent = data.autoSendResult?.success;
+      toast.success(
+        sent ? 'BL expédié sans signature. Courriel envoyé.' : 'BL expédié sans signature (courriel non envoyé: ' + (data.autoSendResult?.reason || data.autoSendResult?.error || 'à envoyer manuellement') + ').',
+        { duration: 4000 }
+      );
+      if (data.backorder?.followUpBlNumber) {
+        toast(`BL de suivi créé: ${data.backorder.followUpBlNumber} (${data.backorder.boItemCount} item(s) en B/O)`, { duration: 6000 });
+      }
+      setTimeout(() => router.push('/bons-travail'), 1500);
+    } catch (err) {
+      if (pdfWindow) pdfWindow.close();
+      alert('Erreur expédition: ' + (err.message || err));
+    } finally {
+      setShipping(false);
+    }
+  };
+
+  // =============================================
   // RETRAIT D'UN MATÉRIAU IMPORTÉ (tableau BO)
   // Confirmation explicite avant suppression (mobile-first)
   // =============================================
@@ -921,40 +1026,70 @@ export default function DeliveryNoteForm({
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
         <h2 className="text-xl font-bold text-gray-900 dark:text-gray-100">
           {mode === 'create' ? 'Nouveau Bon de Livraison' : `Édition ${deliveryNote?.bl_number}`}
+          {deliveryNote?.no_signature && (
+            <span className="ml-2 align-middle inline-flex px-2 py-0.5 text-xs font-semibold rounded-full bg-teal-100 dark:bg-teal-900/40 text-teal-700 dark:text-teal-300" title="Expédié sans signature du client (colis)">
+              Sans signature
+            </span>
+          )}
         </h2>
 
         {/* Boutons workflow - en haut (colonne sur mobile, ligne sur tablet/PC) */}
         <div className="flex flex-col sm:flex-row gap-2">
-          {(deliveryNote?.status === 'signed' || deliveryNote?.status === 'sent' || deliveryNote?.status === 'pending_send') ? (
-            <button
-              type="button"
-              onClick={onCancel}
-              className="bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 flex items-center justify-center font-medium text-sm"
-            >
-              <Check className="mr-2" size={16} />
-              Terminer
-            </button>
+          {isFinalized ? (
+            <>
+              <button
+                type="button"
+                onClick={() => openPdf(deliveryNote.id)}
+                className="bg-white dark:bg-gray-800 border border-teal-500 text-teal-700 dark:text-teal-300 px-4 py-2 rounded-lg hover:bg-teal-50 dark:hover:bg-teal-900/20 flex items-center justify-center font-medium text-sm"
+                style={{ minHeight: '44px' }}
+                title="Ouvrir le PDF du bon de livraison pour impression"
+              >
+                <Printer className="mr-2" size={16} />
+                Imprimer
+              </button>
+              <button
+                type="button"
+                onClick={onCancel}
+                className="bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 flex items-center justify-center font-medium text-sm"
+                style={{ minHeight: '44px' }}
+              >
+                <Check className="mr-2" size={16} />
+                Terminer
+              </button>
+            </>
           ) : (
             <>
               <button
                 type="button"
                 onClick={handleSaveDraft}
-                disabled={saving || !clientId}
+                disabled={saving || shipping || !clientId}
                 className="bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 disabled:opacity-50 flex items-center justify-center font-medium text-sm"
               >
                 <Save className="mr-2" size={16} />
                 {saving ? 'Sauvegarde...' : 'Sauvegarder'}
               </button>
 
-              <button
-                type="button"
-                onClick={handlePresentToClient}
-                disabled={saving || !clientId || materials.length === 0}
-                className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 disabled:opacity-50 flex items-center justify-center font-medium text-sm"
-              >
-                <FileText className="mr-2" size={16} />
-                {saving ? 'Préparation...' : 'Présenter'}
-              </button>
+              {noSignature ? (
+                <button
+                  type="button"
+                  onClick={handleShipWithoutSignature}
+                  disabled={saving || shipping || !clientId || materials.length === 0}
+                  className="bg-teal-600 text-white px-4 py-2 rounded-lg hover:bg-teal-700 disabled:opacity-50 flex items-center justify-center font-medium text-sm"
+                >
+                  <Printer className="mr-2" size={16} />
+                  {shipping ? 'Expédition...' : 'Expédier et imprimer'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handlePresentToClient}
+                  disabled={saving || shipping || !clientId || materials.length === 0}
+                  className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 disabled:opacity-50 flex items-center justify-center font-medium text-sm"
+                >
+                  <FileText className="mr-2" size={16} />
+                  {saving ? 'Préparation...' : 'Présenter'}
+                </button>
+              )}
 
               <button
                 type="button"
@@ -1128,6 +1263,31 @@ export default function DeliveryNoteForm({
                 </p>
                 <p className="text-xs text-amber-600 dark:text-amber-400 mt-1">
                   Le bureau recevra les 2 versions: simplifiée + complète
+                </p>
+              </div>
+            </label>
+          </div>
+        )}
+
+        {/* Expédition sans signature (colis / pochette « bordereau d'expédition ») */}
+        {selectedClient && (
+          <div className={`rounded-lg p-4 border-2 ${noSignature ? 'bg-teal-50 dark:bg-teal-900/20 border-teal-400 dark:border-teal-600' : 'bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700'}`}>
+            <label className="flex items-start gap-3 cursor-pointer" style={{ minHeight: '44px' }}>
+              <input
+                type="checkbox"
+                checked={noSignature}
+                disabled={isFinalized}
+                onChange={(e) => { setNoSignature(e.target.checked); onFormChange?.(); }}
+                className="mt-1 w-5 h-5 text-teal-600 rounded focus:ring-2 focus:ring-teal-500"
+              />
+              <div className="flex-1">
+                <div className="font-semibold text-gray-900 dark:text-gray-100 flex items-center gap-2">
+                  <Package size={16} className="text-teal-600 dark:text-teal-400" />
+                  Expédition sans signature (colis / pochette)
+                </div>
+                <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">
+                  Le client n&apos;est pas présent: le BL est finalisé sans signature et le bordereau
+                  pliable s&apos;imprime (en-tête + adresse visibles une fois plié en 3 puis en 2).
                 </p>
               </div>
             </label>
@@ -1562,22 +1722,34 @@ export default function DeliveryNoteForm({
           ========================================== */}
       <div className="bg-white dark:bg-gray-900 rounded-xl shadow-lg p-4 sm:p-6 border border-gray-200 dark:border-gray-700">
         <div className="flex flex-col sm:flex-row gap-2">
-          {(deliveryNote?.status === 'signed' || deliveryNote?.status === 'sent' || deliveryNote?.status === 'pending_send') ? (
-            <button
-              type="button"
-              onClick={onCancel}
-              className="bg-green-600 text-white px-6 py-3 rounded-lg hover:bg-green-700 flex items-center justify-center font-medium"
-              style={{ minHeight: '44px' }}
-            >
-              <Check className="mr-2" size={16} />
-              Terminer
-            </button>
+          {isFinalized ? (
+            <>
+              <button
+                type="button"
+                onClick={() => openPdf(deliveryNote.id)}
+                className="bg-white dark:bg-gray-800 border border-teal-500 text-teal-700 dark:text-teal-300 px-6 py-3 rounded-lg hover:bg-teal-50 dark:hover:bg-teal-900/20 flex items-center justify-center font-medium"
+                style={{ minHeight: '44px' }}
+                title="Ouvrir le PDF du bon de livraison pour impression"
+              >
+                <Printer className="mr-2" size={16} />
+                Imprimer le BL
+              </button>
+              <button
+                type="button"
+                onClick={onCancel}
+                className="bg-green-600 text-white px-6 py-3 rounded-lg hover:bg-green-700 flex items-center justify-center font-medium"
+                style={{ minHeight: '44px' }}
+              >
+                <Check className="mr-2" size={16} />
+                Terminer
+              </button>
+            </>
           ) : (
             <>
               <button
                 type="button"
                 onClick={handleSaveDraft}
-                disabled={saving || !clientId}
+                disabled={saving || shipping || !clientId}
                 className="bg-green-600 text-white px-6 py-3 rounded-lg hover:bg-green-700 disabled:opacity-50 flex items-center justify-center font-medium"
                 style={{ minHeight: '44px' }}
               >
@@ -1585,16 +1757,29 @@ export default function DeliveryNoteForm({
                 {saving ? 'Sauvegarde...' : 'Sauvegarder'}
               </button>
 
-              <button
-                type="button"
-                onClick={handlePresentToClient}
-                disabled={saving || !clientId || materials.length === 0}
-                className="bg-blue-600 text-white px-6 py-3 rounded-lg hover:bg-blue-700 disabled:opacity-50 flex items-center justify-center font-medium"
-                style={{ minHeight: '44px' }}
-              >
-                <FileText className="mr-2" size={16} />
-                {saving ? 'Préparation...' : 'Présenter au client'}
-              </button>
+              {noSignature ? (
+                <button
+                  type="button"
+                  onClick={handleShipWithoutSignature}
+                  disabled={saving || shipping || !clientId || materials.length === 0}
+                  className="bg-teal-600 text-white px-6 py-3 rounded-lg hover:bg-teal-700 disabled:opacity-50 flex items-center justify-center font-medium"
+                  style={{ minHeight: '44px' }}
+                >
+                  <Printer className="mr-2" size={16} />
+                  {shipping ? 'Expédition...' : 'Expédier sans signature et imprimer'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handlePresentToClient}
+                  disabled={saving || shipping || !clientId || materials.length === 0}
+                  className="bg-blue-600 text-white px-6 py-3 rounded-lg hover:bg-blue-700 disabled:opacity-50 flex items-center justify-center font-medium"
+                  style={{ minHeight: '44px' }}
+                >
+                  <FileText className="mr-2" size={16} />
+                  {saving ? 'Préparation...' : 'Présenter au client'}
+                </button>
+              )}
 
               <button
                 type="button"
@@ -1616,7 +1801,7 @@ export default function DeliveryNoteForm({
         )}
         {clientId && materials.length === 0 && (
           <p className="mt-2 text-sm text-orange-600">
-            Ajoutez au moins un matériau pour pouvoir présenter au client
+            Ajoutez au moins un matériau pour pouvoir {noSignature ? 'expédier' : 'présenter au client'}
           </p>
         )}
       </div>

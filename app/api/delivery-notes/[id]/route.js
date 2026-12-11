@@ -3,9 +3,11 @@
  * @description API pour un Bon de Livraison spécifique
  *              - GET: Récupérer un BL avec toutes ses relations + refs parent/child BO
  *              - PUT: Mettre à jour un BL (avec support backorder)
- * @version 1.3.1
- * @date 2026-11-28
+ * @version 1.4.0
+ * @date 2026-12-11
  * @changelog
+ *   1.4.0 - no_signature (expédition sans signature) accepté au PUT, seulement tant que le BL
+ *           n'est pas finalisé (repli sans la colonne si la migration 20261211 n'est pas appliquée)
  *   1.3.1 - Fusion des items non-inventaire dans `products` (un seul type de produit): ne lit plus que la table `products`
  *   1.3.0 - GET: charge client_po_items du BA lié pour accès aux prix BA dans facturation
  *   1.2.0 - Fix: INSERT matériaux résilient — retry sans colonnes BO si INSERT échoue
@@ -187,21 +189,39 @@ export async function PUT(request, { params }) {
     }
 
     // 1. Mettre à jour le delivery_note
-    const { data: updatedDeliveryNote, error: updateError } = await supabase
+    const noteUpdate = {
+      client_id: updateData.client_id ? parseInt(updateData.client_id) : null,
+      client_name: updateData.client_name || null,
+      linked_po_id: finalLinkedPoId,
+      delivery_date: updateData.delivery_date,
+      delivery_description: updateData.delivery_description || null,
+      status: updateData.status || 'draft',
+      recipient_emails: updateData.recipient_emails || [],
+      is_prix_jobe: updateData.is_prix_jobe || false
+    };
+    // Expédition sans signature: la case ne se change qu'avant la finalisation
+    if (typeof updateData.no_signature === 'boolean' && ['draft', 'ready_for_signature'].includes(noteUpdate.status)) {
+      noteUpdate.no_signature = updateData.no_signature;
+    }
+
+    let { data: updatedDeliveryNote, error: updateError } = await supabase
       .from('delivery_notes')
-      .update({
-        client_id: updateData.client_id ? parseInt(updateData.client_id) : null,
-        client_name: updateData.client_name || null,
-        linked_po_id: finalLinkedPoId,
-        delivery_date: updateData.delivery_date,
-        delivery_description: updateData.delivery_description || null,
-        status: updateData.status || 'draft',
-        recipient_emails: updateData.recipient_emails || [],
-        is_prix_jobe: updateData.is_prix_jobe || false
-      })
+      .update(noteUpdate)
       .eq('id', deliveryNoteId)
       .select()
       .single();
+
+    // Repli: colonne no_signature absente (migration 20261211 non appliquée)
+    if (updateError && 'no_signature' in noteUpdate && /no_signature/i.test(updateError.message || '')) {
+      console.warn('Colonne no_signature absente, mise à jour sans:', updateError.message);
+      delete noteUpdate.no_signature;
+      ({ data: updatedDeliveryNote, error: updateError } = await supabase
+        .from('delivery_notes')
+        .update(noteUpdate)
+        .eq('id', deliveryNoteId)
+        .select()
+        .single());
+    }
 
     if (updateError) {
       return NextResponse.json({ error: updateError.message }, { status: 500 });
