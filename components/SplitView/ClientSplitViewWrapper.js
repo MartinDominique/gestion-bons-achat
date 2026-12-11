@@ -5,9 +5,10 @@
  *              is a server component.
  *              - Desktop (≥1024px): 55/45 split side-by-side
  *              - Tablet/Mobile (<1024px): Overlay panel sliding from right
- * @version 2.2.0
- * @date 2026-12-05
+ * @version 2.2.1
+ * @date 2026-12-11
  * @changelog
+ *   2.2.1 - /bons-travail/bl/[id]/expedition (aperçu du bordereau sans signature) en page opaque
  *   2.2.0 - Carte de contenu semi-transparente (classe `app-glass`, voir app/globals.css): on voit le fond
  *           hexagones à travers les pages de LISTE, même sur tablette où la carte prend toute la largeur.
  *           Les pages de saisie (nouveau / modifier / signature client / éditeur de panneau) restent opaques
@@ -23,7 +24,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { usePathname } from 'next/navigation';
 
 // Pages de saisie: carte opaque (lisibilité sur le terrain). Tout le reste: verre.
-const OPAQUE_ROUTES = [/\/nouveau(-bl)?$/, /\/modifier$/, /\/client$/, /^\/panneaux\/[^/]+/, /^\/login/];
+const OPAQUE_ROUTES = [/\/nouveau(-bl)?$/, /\/modifier$/, /\/client$/, /\/expedition$/, /^\/panneaux\/[^/]+/, /^\/login/];
 
 import { SplitViewProvider, useSplitView } from './SplitViewContext';
 import SplitViewPanel from './SplitViewPanel';

@@ -6,9 +6,10 @@
  *              - Actions: modifier, supprimer, envoyer
  *              - Statistiques combinées
  *              - Badge BO et indicateur BL de suivi
- * @version 2.10.0
+ * @version 2.11.0
  * @date 2026-12-11
  * @changelog
+ *   2.11.0 - « Imprimer » d'un BL expédié sans signature ouvre la page d'aperçu /expedition (impression directe)
  *   2.10.0 - BL: bouton « Imprimer » (PDF du BL, bordereau pliable si expédié sans signature) sur
  *            tout BL finalisé (signé / en attente / envoyé), tableau desktop + cartes mobile (44 px);
  *            badge « Sans sign. » pour un BL expédié sans signature du client
@@ -350,7 +351,12 @@ export default function BonsTravailPage() {
   // PDF du BL (bordereau pliable si expédié sans signature) dans un nouvel onglet
   const canPrintBL = (item) => item._type === 'bl' && ['signed', 'pending_send', 'sent'].includes(item.status);
   const handlePrintBL = (item) => {
-    window.open(`/api/delivery-notes/${item.id}/pdf?t=${Date.now()}`, '_blank');
+    if (item.no_signature) {
+      // Bordereau pliable: page d'aperçu avec impression directe (l'onglet PDF ne s'imprimait pas sur tablette)
+      router.push(`/bons-travail/bl/${item.id}/expedition`);
+    } else {
+      window.open(`/api/delivery-notes/${item.id}/pdf?t=${Date.now()}`, '_blank');
+    }
   };
 
   const handleEdit = (item) => {

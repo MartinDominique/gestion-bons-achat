@@ -427,6 +427,7 @@ const total = subtotal + tps + tvq;
 /bons-travail/bl/[id]/modifier   → Modifier BL
 /bons-travail/[id]/client        → Vue signature client BT (public)
 /bons-travail/bl/[id]/client     → Vue signature client BL (public)
+/bons-travail/bl/[id]/expedition → Aperçu du bordereau pliable (BL sans signature): accepter l'expédition + impression directe
 
 /(protected)/bons-achat          → Gestion BA Client
 /(protected)/achat-materiels     → Achats Fournisseurs (AF)
@@ -539,6 +540,8 @@ components/work-orders/TimeTracker.js         → Suivi temps (arrondi quart heu
 components/work-orders/MaterialSelector.js    → Sélection matériaux (partagé BT+BL)
 components/delivery-notes/DeliveryNoteForm.js → Formulaire BL (livraison matériels)
 components/delivery-notes/DeliveryNoteClientView.js → Vue client + signature BL (page publique)
+components/delivery-notes/DeliveryNoteShipPreview.js → Page « Expédition sans signature »: aperçu à l'écran, Accepter et expédier (/ship), impression directe
+components/delivery-notes/DeliveryNoteShipSheet.js  → Bordereau pliable en HTML (feuille lettre, même mise en page que le PDF addPackingHeader)
 components/order-list/OrderListManager.js     → Page « À Commander » (2 vues, groupement fournisseur, Créer AF)
 components/order-list/AddToOrderButton.js     → Bouton réutilisable « + À commander » (BT/BL/Soum./Inventaire)
 components/SupplierPurchaseManager.js         → Gestion AF + bouton Réception directe
@@ -1484,6 +1487,17 @@ CRON_SECRET                   # Auth pour cron jobs
       sur tout BL finalisé + badge « Sans sign. »). Détail: RECOMMANDATIONS.md
     - **Règle:** toute finalisation d'un BL (signature ou non) passe par `finalizeDeliveryNote()`; ne jamais
       dupliquer la sortie de stock / le B/O dans une route. Aucun nouveau statut: `no_signature` est une marque
+    - **Aperçu avant d'accepter + impression directe (2026-12-11, test de Martin):** l'onglet PDF ouvert
+      automatiquement ne s'imprimait pas sur la tablette, et Martin veut VOIR le BL avant de l'accepter. Le
+      bouton du formulaire (« Voir et expédier », `DeliveryNoteForm.js` v3.8.0) sauvegarde puis ouvre la page
+      `/bons-travail/bl/[id]/expedition` (`components/delivery-notes/DeliveryNoteShipPreview.js` +
+      `DeliveryNoteShipSheet.js`): le bordereau pliable s'affiche À L'ÉCRAN en HTML (même mise en page que le
+      PDF, quart visible dans la pochette encadré), encadré des conséquences, « Accepter et expédier »
+      (confirmation) → `/ship` → `window.print()` depuis la page (feuille seule, lettre sans marge). Un BL déjà
+      expédié sans signature se réimprime sur cette page (« Imprimer » du formulaire et de la liste,
+      `bons-travail/page.js` v2.11.0); lien « PDF » en secours. **Règle:** la feuille HTML
+      (`DeliveryNoteShipSheet.js`) et `addPackingHeader()` du PDF doivent rester identiques: toute
+      modification de l'un se reporte sur l'autre
 
 ### À faire (priorité utilisateur)
 6. **Statut soumissions** - Import partiel + changement auto "Acceptée" + ref croisée BA
