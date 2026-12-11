@@ -8,9 +8,11 @@
  *              - Badge visuel Inventaire vs Non-inventaire
  *              - En main (stock_qty), En commande (AF), Réservé (BT/BL)
  *              - Modal unifié : Édition + Historique mouvements + Historique prix
- * @version 3.25.0
- * @date 2026-11-29
+ * @version 3.26.0
+ * @date 2026-12-11
  * @changelog
+ *   3.26.0 - Bouton « À ajuster » (balance, sarcelle) à côté de « À commander » sur chaque ligne: note le produit
+ *            dans l'onglet « À Ajuster » de la page Inventaire (quantité corrigée plus tard, d'un coup)
  *   3.25.0 - Retrait du bouton « Import » (ancien import CSV d'Acomba: il écrasait prix, stock et groupe des fiches sans confirmation)
  *   3.24.1 - « À classer »: la barre de classement en lot (catégorie, marque, Appliquer, suggestions, supprimer) reste collée sous la navigation pendant le défilement de la liste
  *   3.24.0 - « À classer »: bouton « Supprimer la sélection… » (vérification serveur, fenêtre de confirmation: supprimés / gardés avec la raison; seuls les produits jamais utilisés sont supprimés, copie gardée dans deleted_products)
@@ -120,6 +122,7 @@ import { unitOptionsWith } from '../lib/constants/units';
 import { normalizeSearchKey } from '../lib/utils/productSearch';
 import { DEDUCTION_LABEL } from '../lib/constants/deduction';
 import AddToOrderButton from './order-list/AddToOrderButton';
+import AddToAdjustButton from './adjust-list/AddToAdjustButton';
 import AssociatedItemsButton from './associations/AssociatedItemsButton';
 import ProductAssociationsPanel from './associations/ProductAssociationsPanel';
 import ProductMergeModal from './inventory/ProductMergeModal';
@@ -1771,8 +1774,18 @@ export default function InventoryManager() {
                       </div>
                     </div>
 
-                    {/* Ajouter à la liste À Commander */}
-                    <div className="mt-2 flex justify-end" onClick={(e) => e.stopPropagation()}>
+                    {/* Ajouter à la liste À Commander / noter une quantité À Ajuster */}
+                    <div className="mt-2 flex justify-end items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                      <AddToAdjustButton
+                        variant="chip"
+                        item={{
+                          product_id: item.product_id,
+                          product_code: item.product_id,
+                          description: item.description || '',
+                          unit: item.unit || 'UN',
+                        }}
+                        source={{ type: 'inventory' }}
+                      />
                       <AddToOrderButton
                         variant="chip"
                         item={{

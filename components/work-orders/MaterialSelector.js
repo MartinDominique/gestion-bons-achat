@@ -8,9 +8,11 @@
  *              - Affichage stock en main + quantité en commande (AF) dans la recherche
  *              - Affichage "En main" (stock) dans le modal d'ajout, le modal d'édition
  *                et la liste des matériaux ajoutés (BT + BL)
- * @version 1.14.0
- * @date 2026-11-29
+ * @version 1.15.0
+ * @date 2026-12-11
  * @changelog
+ *   1.15.0 - Bouton « À ajuster » (balance, sarcelle) à côté du panier sur chaque matériau (BT + BL):
+ *            note le produit dans Inventaire → « À Ajuster » pour corriger sa quantité plus tard
  *   1.14.0 - Une quantité à décimale sur un produit vendu à l'unité demande une confirmation (lib/utils/quantity.js); aucune question pour M, Pi, Kg, etc.
  *   1.14.0 - Fenêtre « Nouveau produit » commune (components/inventory/NewProductModal.js): catégorie et marque demandées, coûtant CAD/USD, vendant, « Tenu en stock »; l'ancienne fenêtre locale est retirée
  *   1.13.0 - Un seul type de produit: bouton « Nouveau produit » (créé dans `products`, commande spéciale); un code déjà existant n'est plus jamais écrasé (prix/stock à 0); « En main » et « Stock / prix » pour tous les produits
@@ -56,6 +58,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import AddToOrderButton from '../order-list/AddToOrderButton';
+import AddToAdjustButton from '../adjust-list/AddToAdjustButton';
 import AssociatedItemsButton from '../associations/AssociatedItemsButton';
 import { matchesNormalized } from '../../lib/utils/productSearch';
 import { materialCodeKey, findDuplicateMaterials } from '../../lib/utils/duplicateMaterials';
@@ -814,6 +817,22 @@ const deleteMaterialFromModal = () => {
                       description: material.product?.description || '',
                       unit: material.product?.unit || material.unit || 'UN',
                       quantity: material.quantity || 1,
+                    }}
+                    source={{
+                      type: sourceType || 'manual',
+                      id: sourceId || null,
+                      number: sourceNumber || null,
+                      clientName: sourceClientName || null,
+                    }}
+                  />
+                  {/* « À ajuster »: quantité d'inventaire fausse → notée pour correction (Inventaire → À Ajuster) */}
+                  <AddToAdjustButton
+                    variant="icon"
+                    item={{
+                      product_id: material.product_id,
+                      product_code: material.product?.product_id || material.product_code || null,
+                      description: material.product?.description || '',
+                      unit: material.product?.unit || material.unit || 'UN',
                     }}
                     source={{
                       type: sourceType || 'manual',

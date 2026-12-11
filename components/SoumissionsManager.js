@@ -6,9 +6,11 @@
  *              - Recherche produits (tolérante aux tirets/accents), calcul taxes QC, gestion fichiers
  *              - Modal « Modifier l'article »: calculateur de marge, ajustement du stock
  *                et répercussion des prix dans la fiche inventaire
- * @version 2.9.1
- * @date 2026-12-09
+ * @version 2.10.0
+ * @date 2026-12-11
  * @changelog
+ *   2.10.0 - Bouton « À ajuster » (balance) à côté du panier sur chaque article (tableau desktop + cartes mobile):
+ *            note le produit dans Inventaire → « À Ajuster »
  *   2.9.1 - Modal « Modifier l'article »: « En commande » = commandé − déjà reçu par AF (lib/utils/onOrder.js)
  *   2.9.0 - Une quantité à décimale sur un produit vendu à l'unité demande une confirmation (lib/utils/quantity.js)
  *   2.9.0 - Fenêtre « Nouveau produit » commune (components/inventory/NewProductModal.js): catégorie et marque demandées, coûtant CAD/USD, vendant, « Tenu en stock »; l'ancienne fenêtre locale est retirée
@@ -61,6 +63,7 @@ import {
   formatDate as pdfFormatDate, formatCurrency as pdfFormatCurrency, PAGE
 } from '../lib/services/pdf-common';
 import AddToOrderButton from './order-list/AddToOrderButton';
+import AddToAdjustButton from './adjust-list/AddToAdjustButton';
 import NewProductModal from './inventory/NewProductModal';
 import { confirmQuantity } from '../lib/utils/quantity';
 import { loadOnOrderMap } from '../lib/utils/onOrder';
@@ -3018,7 +3021,7 @@ const cleanupFilesForSubmission = async (files) => {
                                     onAddItems={addAssociatedItemsToSubmission}
                                   />
                                 </td>
-                                <td className="p-2 text-center" onClick={(e) => e.stopPropagation()}>
+                                <td className="p-2 text-center whitespace-nowrap" onClick={(e) => e.stopPropagation()}>
                                   <AddToOrderButton
                                     variant="icon"
                                     item={{
@@ -3028,6 +3031,21 @@ const cleanupFilesForSubmission = async (files) => {
                                       unit: item.unit || 'UN',
                                       quantity: item.quantity || 1,
                                       cost_price: item.cost_price ?? null,
+                                    }}
+                                    source={{
+                                      type: 'submission',
+                                      id: editingSubmission?.id || null,
+                                      number: submissionForm.submission_number || null,
+                                      clientName: submissionForm.client_name || null,
+                                    }}
+                                  />
+                                  <AddToAdjustButton
+                                    variant="icon"
+                                    item={{
+                                      product_id: item.product_id,
+                                      product_code: item.product_id,
+                                      description: item.description,
+                                      unit: item.unit || 'UN',
                                     }}
                                     source={{
                                       type: 'submission',
@@ -3096,6 +3114,21 @@ const cleanupFilesForSubmission = async (files) => {
                                 unit: item.unit || 'UN',
                                 quantity: item.quantity || 1,
                                 cost_price: item.cost_price ?? null,
+                              }}
+                              source={{
+                                type: 'submission',
+                                id: editingSubmission?.id || null,
+                                number: submissionForm.submission_number || null,
+                                clientName: submissionForm.client_name || null,
+                              }}
+                            />
+                            <AddToAdjustButton
+                              variant="icon"
+                              item={{
+                                product_id: item.product_id,
+                                product_code: item.product_id,
+                                description: item.description,
+                                unit: item.unit || 'UN',
                               }}
                               source={{
                                 type: 'submission',

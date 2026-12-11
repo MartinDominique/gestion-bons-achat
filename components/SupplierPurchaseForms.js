@@ -8,9 +8,11 @@
  *              - PriceUpdateModal: modal mise à jour prix
  *              - SupplierFormModal: formulaire fournisseur (dialog)
  *              - QuickSupplierModal: formulaire rapide fournisseur
- * @version 1.14.1
- * @date 2026-12-05
+ * @version 1.15.0
+ * @date 2026-12-11
  * @changelog
+ *   1.15.0 - Produits sélectionnés: bouton « À ajuster » (balance) dans la colonne Actions de chaque ligne,
+ *            provenance = N° de l'AF (adjustSource); ✕ « Retirer » à 44 px
  *   1.14.1 - Retrait des boutons redondants avec le clic sur la ligne (« Modifier » de la liste des fournisseurs)
  *   1.14.0 - Liste des fournisseurs: clic sur la ligne = ouvrir la fiche (lib/utils/rowClick.js); « Supprimer » garde son action
  *   1.13.0 - Quantité: décimales permises selon l'unité de la ligne (M, Pi, Kg...), entier pour « Un »
@@ -67,6 +69,7 @@ import { useSplitView } from './SplitView/SplitViewContext';
 import CostPriceField, { useExchangeRate, UsdBadge, CurrencyToggle } from './currency/CostPriceField';
 import { CURRENCY_CAD, CURRENCY_USD, formatRate } from '../lib/utils/currency';
 import AssociatedItemsButton from './associations/AssociatedItemsButton';
+import AddToAdjustButton from './adjust-list/AddToAdjustButton';
 import NewProductModal from './inventory/NewProductModal';
 import { allowsDecimals, parseQuantity, quantityStep } from '../lib/utils/quantity';
 
@@ -853,6 +856,12 @@ Merci!`;
               {/* Items sélectionnés */}
               <SelectedItemsTable 
                 selectedItems={selectedItems}
+                adjustSource={{
+                  type: 'supplier_purchase',
+                  id: editingPurchase?.id || null,
+                  number: purchaseForm.purchase_number || null,
+                  clientName: purchaseForm.client_name || null,
+                }}
                 addAssociatedItemsToPurchase={addAssociatedItemsToPurchase}
                 updateItemQuantity={updateItemQuantity}
                 updateItemPrice={updateItemPrice}
@@ -1115,6 +1124,7 @@ export const QuantityModal = ({
 // ===== TABLEAU ITEMS SÉLECTIONNÉS =====
 export const SelectedItemsTable = ({
   selectedItems,
+  adjustSource = { type: 'supplier_purchase' },
   addAssociatedItemsToPurchase,
   updateItemQuantity,
   updateItemPrice,
@@ -1257,11 +1267,24 @@ export const SelectedItemsTable = ({
                     onAddItems={addAssociatedItemsToPurchase}
                   />
                 </td>
-                <td className="p-2 text-center">
+                <td className="p-2 text-center whitespace-nowrap">
+                  {/* « À ajuster »: la quantité en inventaire de ce produit est fausse → notée pour correction */}
+                  <AddToAdjustButton
+                    variant="icon"
+                    item={{
+                      product_id: item.product_id,
+                      product_code: item.product_id,
+                      description: item.description || '',
+                      unit: item.unit || 'UN',
+                    }}
+                    source={adjustSource}
+                  />
                   <button
                     type="button"
                     onClick={() => removeItemFromPurchase(item.product_id)}
-                    className="text-red-600 hover:text-red-800"
+                    className="text-red-600 hover:text-red-800 inline-flex items-center justify-center"
+                    style={{ minHeight: '44px', minWidth: '44px' }}
+                    title="Retirer de l'AF"
                   >
                     ✕
                   </button>
