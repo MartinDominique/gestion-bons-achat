@@ -1544,8 +1544,7 @@ CRON_SECRET                   # Auth pour cron jobs
       (historique = mouvements d'inventaire), **tap seul** sans saisie de quantité. Le bouton orange « Ajuster stock »
       des fenêtres BT/BL (item 43) reste pour une correction immédiate
     - Vérifié: `npm test` (102), `next build`, Playwright (desktop 1280 + cellulaire 390, API simulée)
-    - **Reste:** exécuter la migration SQL `20261211b_create_items_to_adjust.sql` dans Supabase Dashboard (sans
-      elle: bouton en erreur « table manquante », onglet vide avec message, pastille à 0)
+    - Migration `20261211b_create_items_to_adjust.sql` **appliquée** (2026-12-11). **Reste:** test réel sur la tablette
 
 ### À faire (priorité utilisateur)
 6. **Statut soumissions** - Import partiel + changement auto "Acceptée" + ref croisée BA

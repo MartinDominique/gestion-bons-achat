@@ -3403,7 +3403,7 @@ liste produit devrait offrir le bouton à côté du panier.
 **Vérifié:** `npm test` (102 tests), `next build` (routes `ƒ` dynamiques), Playwright avec API simulée (desktop 1280 px,
 cellulaire 390 px sans défilement horizontal, application d'un lot, rapport, pastilles mises à jour).
 
-**Reste:** exécuter la migration; test réel sur la tablette.
+Migration `20261211b_create_items_to_adjust.sql` **appliquée** (2026-12-11). **Reste:** test réel sur la tablette.
 
 ---
 
