@@ -9,9 +9,13 @@
  *              - Matériaux (réutilise MaterialSelector)
  *              - Support Backorder (BO): colonnes commandé/livré/BO, bandeau, liens parent/child
  *              Mobile-first: 95% usage tablette/mobile
- * @version 3.7.0
+ * @version 3.8.0
  * @date 2026-12-11
  * @changelog
+ *   3.8.0 - Expédition sans signature: « Voir et expédier » sauvegarde puis ouvre la page d'aperçu
+ *           /bons-travail/bl/[id]/expedition (bordereau visible AVANT d'accepter, impression directe);
+ *           plus d'onglet PDF automatique (ne s'imprimait pas sur la tablette). « Imprimer » d'un BL
+ *           expédié sans signature → même page d'aperçu
  *   3.7.0 - Expédition SANS signature (colis / pochette): case « Expédition sans signature »
  *           (sous Prix Jobé). Cochée, le bouton bleu devient « Expédier et imprimer »:
  *           confirmation → sauvegarde → POST /api/delivery-notes/[id]/ship (stock sorti, BA,
@@ -854,7 +858,7 @@ export default function DeliveryNoteForm({
 
   // =============================================
   // EXPÉDITION SANS SIGNATURE (colis / pochette)
-  // Sauvegarde → ship (stock, BA, BO, courriel) → PDF pliable à imprimer
+  // Sauvegarde → page d'aperçu /expedition (accepter → ship → impression directe)
   // =============================================
 
   const openPdf = (blId) => {
@@ -883,22 +887,8 @@ export default function DeliveryNoteForm({
       alert('Ajoutez au moins un matériau avant d\'expédier.');
       return;
     }
-    const recipients = getSelectedEmailAddresses().filter(e => !String(e).startsWith('__fields:'));
-    const msg = 'Expédier ce bon de livraison SANS signature du client ?\n\n'
-      + '• Le stock des matériaux sera sorti de l\'inventaire\n'
-      + '• Le BL sera finalisé (plus modifiable)\n'
-      + (recipients.length > 0
-        ? `• Courriel envoyé à: ${recipients.join(', ')} (+ bureau)\n`
-        : '• Aucun courriel client (copie bureau seulement)\n')
-      + '• Le bordereau pliable s\'ouvrira pour impression';
-    if (!window.confirm(msg)) return;
-
-    // Onglet ouvert DANS le geste utilisateur (sinon bloqué sur tablette), rempli à la fin
-    const pdfWindow = window.open('', '_blank');
-    if (pdfWindow) {
-      pdfWindow.document.write('<p style="font-family:sans-serif;padding:20px">Préparation du bordereau…</p>');
-    }
-
+    // Sauvegarde en brouillon, puis page d'aperçu: le bordereau s'affiche tel qu'il sera imprimé,
+    // Martin l'accepte là (stock, BA, B/O, courriel) et l'imprime depuis cette page.
     setShipping(true);
     try {
       const payload = buildPayload();
@@ -906,43 +896,22 @@ export default function DeliveryNoteForm({
       payload.no_signature = true;
       const saved = await onSave(payload, 'draft', { stay: true });
       const blId = saved?.id || savedId || deliveryNote?.id;
-      if (!blId) {
-        if (pdfWindow) pdfWindow.close();
-        return; // onSave a déjà affiché l'erreur
-      }
+      if (!blId) return; // onSave a déjà affiché l'erreur
       setSavedId(blId);
-
-      const res = await fetch(`/api/delivery-notes/${blId}/ship`, { method: 'POST' });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.success) {
-        if (pdfWindow) pdfWindow.close();
-        alert('Expédition impossible: ' + (data.error || `Erreur serveur (${res.status})`));
-        return;
-      }
-
-      const url = `/api/delivery-notes/${blId}/pdf?t=${Date.now()}`;
-      if (pdfWindow) {
-        pdfWindow.location.href = url;
-      } else {
-        openPdf(blId);
-      }
-
-      setCurrentBLStatus(data.status);
-      if (data.warning) alert(data.warning);
-      const sent = data.autoSendResult?.success;
-      toast.success(
-        sent ? 'BL expédié sans signature. Courriel envoyé.' : 'BL expédié sans signature (courriel non envoyé: ' + (data.autoSendResult?.reason || data.autoSendResult?.error || 'à envoyer manuellement') + ').',
-        { duration: 4000 }
-      );
-      if (data.backorder?.followUpBlNumber) {
-        toast(`BL de suivi créé: ${data.backorder.followUpBlNumber} (${data.backorder.boItemCount} item(s) en B/O)`, { duration: 6000 });
-      }
-      setTimeout(() => router.push('/bons-travail'), 1500);
+      router.push(`/bons-travail/bl/${blId}/expedition`);
     } catch (err) {
-      if (pdfWindow) pdfWindow.close();
-      alert('Erreur expédition: ' + (err.message || err));
+      alert('Erreur: ' + (err.message || err));
     } finally {
       setShipping(false);
+    }
+  };
+
+  // BL finalisé: bordereau pliable (page d'aperçu) si expédié sans signature, sinon PDF
+  const printFinalized = () => {
+    if (deliveryNote?.no_signature) {
+      router.push(`/bons-travail/bl/${deliveryNote.id}/expedition`);
+    } else {
+      openPdf(deliveryNote.id);
     }
   };
 
@@ -1039,7 +1008,7 @@ export default function DeliveryNoteForm({
             <>
               <button
                 type="button"
-                onClick={() => openPdf(deliveryNote.id)}
+                onClick={printFinalized}
                 className="bg-white dark:bg-gray-800 border border-teal-500 text-teal-700 dark:text-teal-300 px-4 py-2 rounded-lg hover:bg-teal-50 dark:hover:bg-teal-900/20 flex items-center justify-center font-medium text-sm"
                 style={{ minHeight: '44px' }}
                 title="Ouvrir le PDF du bon de livraison pour impression"
@@ -1076,8 +1045,8 @@ export default function DeliveryNoteForm({
                   disabled={saving || shipping || !clientId || materials.length === 0}
                   className="bg-teal-600 text-white px-4 py-2 rounded-lg hover:bg-teal-700 disabled:opacity-50 flex items-center justify-center font-medium text-sm"
                 >
-                  <Printer className="mr-2" size={16} />
-                  {shipping ? 'Expédition...' : 'Expédier et imprimer'}
+                  <Eye className="mr-2" size={16} />
+                  {shipping ? 'Sauvegarde...' : 'Voir et expédier'}
                 </button>
               ) : (
                 <button
@@ -1726,7 +1695,7 @@ export default function DeliveryNoteForm({
             <>
               <button
                 type="button"
-                onClick={() => openPdf(deliveryNote.id)}
+                onClick={printFinalized}
                 className="bg-white dark:bg-gray-800 border border-teal-500 text-teal-700 dark:text-teal-300 px-6 py-3 rounded-lg hover:bg-teal-50 dark:hover:bg-teal-900/20 flex items-center justify-center font-medium"
                 style={{ minHeight: '44px' }}
                 title="Ouvrir le PDF du bon de livraison pour impression"
@@ -1765,8 +1734,8 @@ export default function DeliveryNoteForm({
                   className="bg-teal-600 text-white px-6 py-3 rounded-lg hover:bg-teal-700 disabled:opacity-50 flex items-center justify-center font-medium"
                   style={{ minHeight: '44px' }}
                 >
-                  <Printer className="mr-2" size={16} />
-                  {shipping ? 'Expédition...' : 'Expédier sans signature et imprimer'}
+                  <Eye className="mr-2" size={16} />
+                  {shipping ? 'Sauvegarde...' : 'Voir le bordereau et expédier'}
                 </button>
               ) : (
                 <button

@@ -3325,7 +3325,28 @@ comme pour une signature (destinataires cochés + bureau); sans destinataire coc
 Le PDF du BL « sans signature » est le même pour le courriel, le BA (onglet Docs) et l'impression.
 Vérifié: PDF rendu en image (bordereau + BL standard inchangé), `next build`, `npm test`.
 
-**Reste:** test réel sur tablette (impression depuis le PDF ouvert dans l'onglet) et avec la vraie pochette.
+**Suite — aperçu visuel avant d'accepter + impression directe (2026-12-11, après le test de Martin):**
+Martin n'a pas pu imprimer le PDF ouvert automatiquement à l'acceptation (il a dû repasser par la liste) et veut
+voir le BL avant de l'accepter.
+- [x] `app/bons-travail/bl/[id]/expedition/page.js` (nouveau) + `components/delivery-notes/DeliveryNoteShipPreview.js`
+      (nouveau) — page « Expédition sans signature »: le bordereau s'affiche à l'écran, mis à l'échelle de la
+      largeur (tablette), quart visible dans la pochette encadré en pointillé; encadré « En acceptant » (stock,
+      finalisation, destinataires du courriel); bouton « Accepter et expédier » (confirmation) → `POST /ship` →
+      bandeau de succès + `window.print()` depuis la page (aucun onglet PDF); BL déjà expédié sans signature:
+      « Imprimer le bordereau » + lien « PDF » (secours) + retour à la liste; BL signé par le client: renvoi au
+      PDF standard; avis Prix Jobé (matériaux masqués comme sur le PDF client)
+- [x] `components/delivery-notes/DeliveryNoteShipSheet.js` (nouveau) — bordereau pliable en HTML (feuille
+      8½ × 11, positions en pouces, repères de pli), même mise en page que `addPackingHeader()` du PDF; copie
+      dans un portail au niveau de `<body>` pour l'impression (seule la feuille sort, page lettre sans marge)
+- [x] `components/delivery-notes/DeliveryNoteForm.js` v3.8.0 — « Voir et expédier »: sauvegarde en brouillon
+      puis ouvre la page d'aperçu (plus de confirmation ni d'onglet PDF ici); « Imprimer » d'un BL expédié sans
+      signature → page d'aperçu (BL signé: PDF comme avant)
+- [x] `app/bons-travail/page.js` v2.11.0 — « Imprimer » d'un BL `no_signature` → page d'aperçu
+- [x] `components/SplitView/ClientSplitViewWrapper.js` v2.2.1 — `/expedition` en page opaque
+- Vérifié (Playwright, API simulée): écran tablette 820 px + PC, rendu d'impression (1 page lettre, bordereau
+  identique au PDF), flux Accepter → `/ship` → `window.print()`; `next build`, `npm test`
+
+**Reste:** test réel sur tablette (impression directe depuis la page) et avec la vraie pochette.
 
 ---
 
