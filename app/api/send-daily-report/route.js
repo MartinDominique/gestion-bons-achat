@@ -3,9 +3,10 @@
  * @description Envoi automatique du rapport quotidien des achats fournisseurs (AF en cours)
  *              par courriel (Resend). Le gabarit HTML vit dans
  *              lib/services/daily-purchase-report.js (pur, testé).
- * @version 1.3.1
- * @date 2026-12-05
+ * @version 1.3.2
+ * @date 2026-12-14
  * @changelog
+ *   1.3.2 - Client Supabase créé avec `fetch` sans cache (lib/supabaseFetch.js): Next.js 14 pouvait servir ses lectures depuis le Data Cache figé + revalidate = 0
  *   1.3.1 - Fix build Vercel: import relatif au lieu de l'alias `@/` (aucun alias n'est
  *           configuré dans ce projet → « Module not found », tous les déploiements
  *           échouaient depuis la v1.3.0)
@@ -25,19 +26,24 @@
  */
 
 import { createClient } from '@supabase/supabase-js';
+import { noStoreFetch } from '../../../lib/supabaseFetch';
 import { Resend } from 'resend';
 import { NextResponse } from 'next/server';
 import { buildDailyReportHtml, buildSubject } from '../../../lib/services/daily-purchase-report';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+  { global: { fetch: noStoreFetch } }
 );
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 
 // OBLIGATOIRE: route GET() sans paramètre => sinon cache statique Next.js 14
 export const dynamic = 'force-dynamic';
+// OBLIGATOIRE aussi: sans revalidate = 0, Next.js 14 met en cache (pour toujours) les lectures
+// Supabase d'une route GET seule, même avec force-dynamic (voir lib/supabaseFetch.js).
+export const revalidate = 0;
 
 const REPORT_TO = ['servicestmt@gmail.com'];
 

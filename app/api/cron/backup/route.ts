@@ -13,9 +13,10 @@
  *              - Une table en erreur ou incomplète ⇒ courriel « INCOMPLET » + HTTP 500 (le workflow
  *                GitHub passe au rouge au lieu d'un faux « succès »)
  *              - Tri par created_at avec repli automatique pour les tables sans cette colonne (ex: settings)
- * @version 3.6.0
- * @date 2026-12-11
+ * @version 3.6.1
+ * @date 2026-12-14
  * @changelog
+ *   3.6.1 - Client Supabase créé avec `fetch` sans cache (lib/supabaseFetch.js): Next.js 14 pouvait servir ses lectures depuis le Data Cache figé
  *   3.6.0 - Table `items_to_adjust` ajoutée (liste « À Ajuster »: quantités d'inventaire à corriger)
  *   3.5.0 - Table `deleted_products` ajoutée (corbeille des produits supprimés en lot)
  *   3.4.0 - Tables `product_categories` et `manufacturers` ajoutées (catalogue produits)
@@ -36,12 +37,16 @@
  */
 import { NextResponse } from 'next/server';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
+import { noStoreFetch } from '../../../../lib/supabaseFetch';
 import { Resend } from 'resend';
 import pako from 'pako';
 
 // Vercel: durée maximale de la fonction (Fluid compute). Le workflow attend jusqu'à 7 min.
 export const maxDuration = 300;
 export const dynamic = 'force-dynamic';
+// OBLIGATOIRE aussi: sans revalidate = 0, Next.js 14 met en cache (pour toujours) les lectures
+// Supabase d'une route GET seule, même avec force-dynamic (voir lib/supabaseFetch.js).
+export const revalidate = 0;
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 
@@ -205,7 +210,8 @@ export async function GET(request: Request) {
     // Créer le client Supabase
     const supabase = createClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!
+      process.env.SUPABASE_SERVICE_ROLE_KEY!,
+      { global: { fetch: noStoreFetch } }
     );
 
     // Liste des tables à sauvegarder

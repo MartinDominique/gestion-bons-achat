@@ -1,9 +1,10 @@
 /**
  * @file app/api/delivery-notes/[id]/complete-signature/route.js
  * @description Signature complète + envoi automatique du BL + création BL suivi backorder
- * @version 1.7.0
- * @date 2026-12-11
+ * @version 1.7.1
+ * @date 2026-12-14
  * @changelog
+ *   1.7.1 - Client Supabase créé avec `fetch` sans cache (lib/supabaseFetch.js): Next.js 14 pouvait servir ses lectures depuis le Data Cache figé
  *   1.7.0 - Inventaire, suivi BA, backorder et courriel déplacés dans
  *           lib/services/delivery-note-finalize.js (partagé avec l'expédition SANS signature,
  *           route ship). Aucun changement de règle: même flux, mêmes réponses.
@@ -29,11 +30,13 @@
 
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { noStoreFetch } from '../../../../../lib/supabaseFetch';
 import { loadDeliveryNote, finalizeDeliveryNote } from '../../../../../lib/services/delivery-note-finalize.js';
 
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL,
-  process.env.SUPABASE_SERVICE_ROLE_KEY
+  process.env.SUPABASE_SERVICE_ROLE_KEY,
+  { global: { fetch: noStoreFetch } }
 );
 
 export async function POST(request, { params }) {

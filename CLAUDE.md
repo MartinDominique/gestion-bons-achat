@@ -334,27 +334,46 @@ import { rowClick, ROW_CLICK_CLASS } from '../lib/utils/rowClick';   // chemin R
   On garde seulement les actions qui font AUTRE chose (Supprimer, Réception, Envoyer, PDF, Dupliquer...).
 - Exception: une liste à cases à cocher sans rien à « ouvrir » (ex. « À Commander ») reste telle quelle.
 
-### Routes API GET — `force-dynamic` OBLIGATOIRE
+### Routes API GET — `force-dynamic` + `revalidate = 0` OBLIGATOIRES
 
 En Next.js 14, une route `app/api/**/route.js` dont le `GET()` n'utilise ni `request`, ni `cookies()`,
 ni `headers()` est considérée **statique**: elle est exécutée **une seule fois au déploiement** et sa
 réponse est servie telle quelle jusqu'au déploiement suivant. Ça a figé « En commande » / « Réservé »
 de l'inventaire pendant des mois (bug JBX884, 2026-11-03).
 
+**Deuxième piège (2026-12-14, OSTWCCJF / ACH-2612-006):** `force-dynamic` seul ne suffit PAS. Dans une
+route qui n'exporte **que `GET`** (pas de POST/PUT/DELETE), Next.js 14.2 laisse `revalidate = false`, et
+son `fetch` patché met alors en cache **pour toujours** (Data Cache Vercel, qui **survit aux
+déploiements**) toute réponse 200 de supabase-js (< 2 Mo). La route s'exécute bien à chaque appel
+(`computed_at` frais, `x-vercel-cache: MISS`), mais ses lectures Supabase viennent d'un instantané vieux
+de plusieurs semaines: aucune requête n'arrive à la base (vérifiable dans les journaux API de Supabase).
+Ironie: sans `force-dynamic`, lire `request.url` déclenche `revalidate = 0` et les lectures sont fraîches;
+une route GET + POST l'est aussi d'office.
+
 ```javascript
 // Toute route GET qui lit la base DOIT déclarer, juste après les imports:
 export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 ```
 
+**Filet de sécurité:** `lib/supabaseAdmin.js` et `lib/supabase.js` créent leurs clients avec
+`global.fetch = noStoreFetch` (`lib/supabaseFetch.js`: `cache: 'no-store'` sur chaque requête), donc le
+Data Cache est ignoré quelles que soient les directives de la route. **Tout `createClient()` serveur
+créé ailleurs** (cron, backup, signature, envoi de courriel) DOIT passer `{ global: { fetch: noStoreFetch } }`.
+Ne jamais créer un client Supabase serveur sans ce `fetch`.
+
 **Règles:**
-1. Chaque nouvelle route avec un `GET` qui lit Supabase déclare `export const dynamic = 'force-dynamic'`.
+1. Chaque nouvelle route avec un `GET` qui lit Supabase déclare `export const dynamic = 'force-dynamic'`
+   **et** `export const revalidate = 0`.
 2. Les requêtes Supabase vérifient **toujours** `error` (jamais `const { data } = ...` seul): une erreur
    doit remonter en HTTP 500 avec message, pas devenir un « succès » vide.
 3. Une lecture qui peut dépasser 1000 lignes est **paginée** (`.range()` par 1000, avec `.order()` stable),
    voir `fetchAll()` dans `app/api/inventory/reservations/route.js` ou le backup.
 
 **Vérification:** dans le journal de build Vercel, section « Route (app) », une route API doit être
-`ƒ (Dynamic)`, jamais `○ (Static)`.
+`ƒ (Dynamic)`, jamais `○ (Static)`. Pour le cache des lectures: après un appel de la route, la requête
+doit apparaître dans Supabase → Logs → API (agent `node`); en local, `.next/cache/fetch-cache/` doit
+rester vide.
 
 ### Gestion d'Erreurs
 
@@ -1557,6 +1576,11 @@ CRON_SECRET                   # Auth pour cron jobs
      Reste: vérification visuelle sur tablette
 
 ### Bugs connus (corrigés)
+- ~~Inventaire: « En commande +0 » pour des items d'un AF commandé non reçu (OSTWCCJF / OSTWCCJM, ACH-2612-006), « Réservé −0 » figé~~ → Corrigé (2026-12-14)
+  - Symptôme: AF `ordered`, codes identiques à l'inventaire, aucune réception, calcul vérifié juste (`lib/utils/onOrder.js`), mais la page Inventaire montre +0 cmd / −0 rés pour tout. En production, `/api/inventory/reservations?code=104SOOW` renvoyait encore « ACH-2611-004 ordered, 16 restants » (AF reçu en novembre) et des BT/BL brouillons déjà signés le 2 déc.: un instantané vieux de semaines, alors que `computed_at` était frais. Journaux API Supabase: la recherche Inventaire arrive à la base, la route réservations **jamais**.
+  - Cause: la route n'exporte que `GET` et n'avait que `force-dynamic` → Next.js 14.2 laisse `revalidate = false` et son `fetch` patché met en cache **pour toujours** (Data Cache Vercel, persistant d'un déploiement à l'autre) chaque réponse 200 de supabase-js. Reproduit en local: après un appel, 6 fichiers dans `.next/cache/fetch-cache/`; la route À Commander (GET + POST → `revalidate = 0` d'office) n'en écrit aucun. Le « correctif » du 2026-11-03 (`force-dynamic`) avait donc remplacé une route statique par une route dynamique aux données figées.
+  - Correctif: `lib/supabaseFetch.js` (nouveau, `noStoreFetch` = `cache: 'no-store'`) branché dans `lib/supabaseAdmin.js` v1.1.0, `lib/supabase.js` v1.1.0 et tous les `createClient()` serveur (backup v3.6.1, restore, rapports quotidien/hebdo, signature BT/BL, envoi courriel BT/BL, auto-send, sessions); `export const revalidate = 0` ajouté aux routes GET seules (`reservations` v1.4.1, `products/groups`, `duplicates`, `search`, `products`, `product-categories`, `manufacturers`, `delete`, `merge`, `delivery-notes/[id]/pdf`, `purchase-orders`, `backfill-movements`, `check-long-sessions`, backup, rapports). Vérifié en local: `.next/cache/fetch-cache/` reste vide après appel de 6 routes. Règle mise à jour (« Routes API GET »). Aucune migration, aucune donnée à réparer.
+  - Portée: toute route GET seule lisait potentiellement des données figées (catégories, marques, doublons, groupes, PDF de BL, petites tables du backup < 2 Mo).
 - ~~Inventaire: « En commande » (+6 cmd) ne baisse pas quand la ligne est reçue (CA812C1024D, AF ACH-2610-012 reçu à 5 lignes sur 6)~~ → Corrigé (2026-12-09)
   - Cause: les calculs « En commande » (API réservations, À Commander, recherche produits AF, modal Modifier l'article) additionnaient la quantité commandée entière des AF `in_order`/`ordered`/`partial` sans soustraire `supplier_purchase_receipts`. Une seule ligne en attente gardait toutes les lignes de l'AF « en commande ».
   - Correctif: `lib/utils/onOrder.js` (règle unique, testée): **en commande = commandé − reçu par AF**. Utilisé par `reservations/route.js` v1.4.0, `items-to-order/route.js` v1.2.2, `SupplierPurchaseServices.js` v2.5.3, `SoumissionsManager.js` v2.9.1. Diagnostic: `/api/inventory/reservations?code=CA812C1024D` (reçu/restant par AF). Aucune migration.

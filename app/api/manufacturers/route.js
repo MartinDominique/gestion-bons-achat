@@ -5,15 +5,19 @@
  *              - GET  → liste des marques actives, triée par nom
  *              - POST { name } → crée une marque; si le nom (ou un alias) existe déjà,
  *                casse et accents ignorés, retourne la marque existante
- * @version 1.0.0
- * @date 2026-11-28
+ * @version 1.0.1
+ * @date 2026-12-14
  * @changelog
+ *   1.0.1 - `export const revalidate = 0` (avec force-dynamic): sans lui, Next.js 14 mettait en cache pour toujours les lectures Supabase d'une route GET seule
  *   1.0.0 - Version initiale
  */
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '../../../lib/supabaseAdmin';
 
 export const dynamic = 'force-dynamic';
+// OBLIGATOIRE aussi: sans revalidate = 0, Next.js 14 met en cache (pour toujours) les lectures
+// Supabase d'une route GET seule, même avec force-dynamic (voir lib/supabaseFetch.js).
+export const revalidate = 0;
 
 const fail = (message, status = 400, details) =>
   NextResponse.json({ success: false, error: message, ...(details ? { details } : {}) }, { status });

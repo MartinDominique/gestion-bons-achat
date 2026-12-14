@@ -3229,6 +3229,45 @@ puisque le clic sur la ligne fait la même chose: `NoteCard.js` v1.2.1, `Supplie
 `ClientManager.js` v1.2.1. Restent: Supprimer, Réception, Statut, PDF, Imprimer, Envoyer, État de compte, Dupliquer,
 Approuver, « Créer facture ». Règle ajoutée aux Standards de Code de CLAUDE.md (toute nouvelle liste)
 
+### 2026-12-14 - ~~Inventaire: « En commande +0 » / « Réservé −0 » figés (OSTWCCJF, OSTWCCJM, ACH-2612-006) — lectures Supabase servies par le Data Cache de Next.js~~ ✅ CORRIGÉ (2026-12-14)
+
+**Symptôme (Martin, 14 déc.):** AF ACH-2612-006 (Newark) `ordered`, 4 lignes, rien reçu; la page Inventaire affiche
+« +0 cmd » pour OSTWCCJF (5 commandés) et OSTWCCJM (10). Les données en base sont justes et `lib/utils/onOrder.js`
+donne bien 5 / 10 / 100 / 100 sur ces données.
+
+**Cause (prouvée):** en production, `/api/inventory/reservations?code=104SOOW` renvoie encore « ACH-2611-004 ordered,
+152 reçus, 16 restants » (AF reçu depuis) et des BT/BL en brouillon signés le 2 déc., avec un `computed_at` frais et
+`x-vercel-cache: MISS`: **la route s'exécute, mais ses lectures Supabase sont un instantané vieux de semaines**. Les
+journaux API de Supabase le confirment: la recherche « ostw » de l'Inventaire arrive à la base, aucune requête de la
+route réservations n'y arrive jamais. Mécanisme (Next.js 14.2.30, `app-route/module.js` + `patch-fetch.js`): une route
+qui n'exporte **que `GET`** garde `revalidate = false`; `force-dynamic` ne change que `forceDynamic`; le `fetch` patché
+met alors en cache **sans expiration** toute réponse 200 de supabase-js (clé = URL + en-têtes), dans le Data Cache
+Vercel qui **survit aux déploiements**. Une route GET + POST reçoit `revalidate = 0` d'office (c'est pourquoi
+À Commander, Notes, etc. sont fraîches), et une route **sans** `force-dynamic` qui lit `request.url` aussi (recherche
+produits). Reproduit en local (`next build` + `next start`): 1 appel → 6 fichiers dans `.next/cache/fetch-cache/`,
+2e appel sans aucune requête à la base; 0 fichier pour À Commander.
+
+**Implementation completee (2026-12-14):**
+- `lib/supabaseFetch.js` (nouveau) — `noStoreFetch(input, init)` = `fetch` avec `cache: 'no-store'` (Next.js ne lit ni
+  n'écrit son Data Cache), `NO_STORE_FETCH_OPTIONS`
+- `lib/supabaseAdmin.js` v1.1.0, `lib/supabase.js` v1.1.0 — clients créés avec `global.fetch = noStoreFetch`
+- Clients serveur créés à part, même option: `app/api/cron/backup/route.ts` v3.6.1, `admin/restore`, `send-daily-report`
+  v1.3.2, `send-weekly-report` v1.1.1, `lib/services/auto-send.js`, `check-active-session`, `cron/check-long-sessions`,
+  `admin/backfill-movements` v1.1.1, `work-orders/[id]/complete-signature` v1.4.2, `delivery-notes/[id]/complete-signature`
+  v1.7.1, `work-orders/[id]/send-email`, `delivery-notes/[id]/send-email` v1.3.2
+- `export const revalidate = 0` (+ `force-dynamic` s'il manquait) sur les routes GET seules: `inventory/reservations`
+  v1.4.1, `products/groups` v1.1.2, `products/duplicates` v1.0.2, `products/search` v1.3.1, `products` v1.3.1,
+  `product-categories` v1.0.1, `manufacturers` v1.0.1, `products/delete` v1.1.2, `products/merge` v1.2.2,
+  `delivery-notes/[id]/pdf` v1.0.1, `purchase-orders` v1.0.1, backup, rapports, `check-long-sessions`,
+  `backfill-movements`
+- Vérifié: `npm test` (102), `next build` (aucune route API `○ Static`), `next start` local sur la vraie base:
+  6 routes appelées, `.next/cache/fetch-cache/` vide, réservations → OSTWCCJF `onOrder: 5`
+- Règle CLAUDE.md « Routes API GET » mise à jour: `force-dynamic` **et** `revalidate = 0`; tout `createClient()`
+  serveur passe `{ global: { fetch: noStoreFetch } }`
+- Aucune migration, aucune donnée à réparer. Vérification après déploiement: Inventaire → « ostw » → OSTWCCJF « +5 cmd »,
+  OSTWCCJM « +10 cmd »; ou `/api/inventory/reservations?code=OSTWCCJF` (remaining 5)
+- Portée: toutes les routes GET seules pouvaient servir des données figées (petites tables du backup < 2 Mo comprises)
+
 ### 2026-12-09 - ~~Inventaire: « En commande » (+6 cmd) ne baisse pas à la réception (CA812C1024D, ACH-2610-012)~~ ✅ CORRIGÉ (2026-12-09)
 
 **Symptôme (Martin, 9 déc., tablette):** AF ACH-2610-012 (Deschênes), 6 lignes, 5 reçues le 29 oct. (mouvements IN
@@ -3407,4 +3446,4 @@ Migration `20261211b_create_items_to_adjust.sql` **appliquée** (2026-12-11). **
 
 ---
 
-*Document genere le 2026-02-05, mis a jour le 2026-12-11 par Claude AI*
+*Document genere le 2026-02-05, mis a jour le 2026-12-14 par Claude AI*

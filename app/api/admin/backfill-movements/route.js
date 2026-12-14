@@ -5,9 +5,10 @@
  *              Protégé par CRON_SECRET. À exécuter une seule fois.
  *              GET ?dryrun=true  → simulation (affiche ce qui serait créé)
  *              GET ?dryrun=false → exécution réelle
- * @version 1.1.0
- * @date 2026-04-21
+ * @version 1.1.1
+ * @date 2026-12-14
  * @changelog
+ *   1.1.1 - Client Supabase créé avec `fetch` sans cache (lib/supabaseFetch.js): Next.js 14 pouvait servir ses lectures depuis le Data Cache figé + force-dynamic / revalidate = 0
  *   1.1.0 - Fallback product_code quand product_id NULL (WorkOrderForm.js:1135-1159).
  *           Décrémentation aussi du stock_qty en plus du mouvement (cohérence avec le code live).
  *           Permet de rattraper les BT signés/envoyés qui n'ont pas décrémenté l'inventaire
@@ -17,10 +18,17 @@
 
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { noStoreFetch } from '../../../../lib/supabaseFetch';
+
+// OBLIGATOIRE: route GET qui lit la base → jamais statique, lectures Supabase jamais mises en cache
+// par Next.js 14 (voir CLAUDE.md « Routes API GET » et lib/supabaseFetch.js).
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL,
-  process.env.SUPABASE_SERVICE_ROLE_KEY
+  process.env.SUPABASE_SERVICE_ROLE_KEY,
+  { global: { fetch: noStoreFetch } }
 );
 
 export async function GET(request) {

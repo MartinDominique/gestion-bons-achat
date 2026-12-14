@@ -6,9 +6,10 @@
  *              - BL expédié sans signature → mise en page « bordereau pliable » (en-tête + adresse
  *                de livraison dans le quart supérieur gauche, pliage en 3 puis en 2 → pochette)
  *              - ?download=1 → téléchargement au lieu de l'affichage en ligne
- * @version 1.0.0
- * @date 2026-12-11
+ * @version 1.0.1
+ * @date 2026-12-14
  * @changelog
+ *   1.0.1 - `export const revalidate = 0` (avec force-dynamic): sans lui, Next.js 14 mettait en cache pour toujours les lectures Supabase d'une route GET seule
  *   1.0.0 - Version initiale
  */
 
@@ -18,6 +19,9 @@ import { loadDeliveryNote } from '../../../../../lib/services/delivery-note-fina
 import { DeliveryNotePDFService } from '../../../../../lib/services/email-service.js';
 
 export const dynamic = 'force-dynamic';
+// OBLIGATOIRE aussi: sans revalidate = 0, Next.js 14 met en cache (pour toujours) les lectures
+// Supabase d'une route GET seule, même avec force-dynamic (voir lib/supabaseFetch.js).
+export const revalidate = 0;
 
 export async function GET(request, { params }) {
   const deliveryNoteId = parseInt(params?.id);

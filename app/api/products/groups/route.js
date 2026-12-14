@@ -3,9 +3,10 @@
  * @description API pour récupérer les groupes de produits distincts
  *              - Combine les groupes de products et non_inventory_items
  *              - Retourne une liste triée alphabétiquement
- * @version 1.1.1
- * @date 2026-11-28
+ * @version 1.1.2
+ * @date 2026-12-14
  * @changelog
+ *   1.1.2 - `export const revalidate = 0` (avec force-dynamic): sans lui, Next.js 14 mettait en cache pour toujours les lectures Supabase d'une route GET seule
  *   1.1.1 - Fusion des items non-inventaire dans `products` (un seul type de produit): ne lit plus que la table `products`
  *   1.1.0 - `export const dynamic = 'force-dynamic'`: sans cette directive, Next.js 14
  *           met en cache statique une route GET() sans paramètre => la liste des groupes
@@ -18,6 +19,9 @@ import { supabaseAdmin as supabase } from '../../../../lib/supabaseAdmin';
 
 // OBLIGATOIRE: route GET() sans paramètre => sinon cache statique Next.js 14
 export const dynamic = 'force-dynamic';
+// OBLIGATOIRE aussi: sans revalidate = 0, Next.js 14 met en cache (pour toujours) les lectures
+// Supabase d'une route GET seule, même avec force-dynamic (voir lib/supabaseFetch.js).
+export const revalidate = 0;
 
 export async function GET() {
   try {

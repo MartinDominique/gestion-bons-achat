@@ -3,9 +3,10 @@
  * @description API serveur pour calculer les quantités "En commande" (AF) et "Réservé" (BT/BL non signés)
  *              par product_id, ainsi que le détail des documents qui réservent chaque item.
  *              Utilise supabaseAdmin pour bypass RLS (notamment sur work_order_materials).
- * @version 1.4.0
- * @date 2026-12-09
+ * @version 1.4.1
+ * @date 2026-12-14
  * @changelog
+ *   1.4.1 - `export const revalidate = 0`: avec `force-dynamic` seul, Next.js 14 exécutait la route mais servait ses 6 lectures Supabase depuis le Data Cache (figé depuis des semaines, survit aux déploiements) → « En commande +0 », « Réservé −0 » (OSTWCCJF, ACH-2612-006). Voir lib/supabaseFetch.js
  *   1.4.0 - Fix « En commande » qui ne baissait pas à la réception (CA812C1024D, ACH-2610-012):
  *           la quantité comptait TOUTE la ligne d'AF tant que l'AF restait ouvert (une autre
  *           ligne en attente). Désormais: commandé − reçu par AF (supplier_purchase_receipts),
@@ -46,6 +47,9 @@ import {
 // OBLIGATOIRE: sans cette directive, Next.js 14 met en cache statique une route
 // GET() sans paramètre et sert à jamais la réponse calculée au déploiement.
 export const dynamic = 'force-dynamic';
+// OBLIGATOIRE aussi: sans revalidate = 0, Next.js 14 met en cache (pour toujours) les lectures
+// Supabase d'une route GET seule, même avec force-dynamic (voir lib/supabaseFetch.js).
+export const revalidate = 0;
 
 const PAGE_SIZE = 1000;
 

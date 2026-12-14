@@ -1,9 +1,21 @@
+/**
+ * @file app/api/check-active-session/route.js
+ * @description Session de travail (chrono) active d'un BT.
+ * @version 1.0.1
+ * @date 2026-12-14
+ * @changelog
+ *   1.0.1 - Client Supabase créé avec `fetch` sans cache (lib/supabaseFetch.js): Next.js 14 pouvait servir ses lectures depuis le Data Cache figé
+ *   1.0.0 - Version initiale (sans en-tête)
+ */
+
 import { createClient } from '@supabase/supabase-js';
+import { noStoreFetch } from '../../../lib/supabaseFetch';
 import { NextResponse } from 'next/server';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL,
-  process.env.SUPABASE_SERVICE_ROLE_KEY
+  process.env.SUPABASE_SERVICE_ROLE_KEY,
+  { global: { fetch: noStoreFetch } }
 );
 
 // Désactiver le cache

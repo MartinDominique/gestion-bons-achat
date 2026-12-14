@@ -1,5 +1,16 @@
+/**
+ * @file app/api/admin/restore/route.ts
+ * @description Restauration de la base depuis un fichier de backup (admin).
+ * @version 1.0.1
+ * @date 2026-12-14
+ * @changelog
+ *   1.0.1 - Client Supabase créé avec `fetch` sans cache (lib/supabaseFetch.js): Next.js 14 pouvait servir ses lectures depuis le Data Cache figé
+ *   1.0.0 - Version initiale (sans en-tête)
+ */
+
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { noStoreFetch } from '../../../../lib/supabaseFetch';
 import { Resend } from 'resend';
 
 const resend = new Resend(process.env.RESEND_API_KEY);
@@ -10,7 +21,8 @@ export async function POST(request: Request) {
 
     const supabase = createClient(
       process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!
+      process.env.SUPABASE_SERVICE_ROLE_KEY!,
+      { global: { fetch: noStoreFetch } }
     );
 
     const details: string[] = [];

@@ -6,9 +6,10 @@
  *              - Envoi email automatique
  *              - Déduction inventaire + mouvement d'inventaire
  *              - Ajout PDF au BA lié
- * @version 1.4.1
- * @date 2026-11-28
+ * @version 1.4.2
+ * @date 2026-12-14
  * @changelog
+ *   1.4.2 - Client Supabase créé avec `fetch` sans cache (lib/supabaseFetch.js): Next.js 14 pouvait servir ses lectures depuis le Data Cache figé
  *   1.4.1 - Fusion des items non-inventaire: sortie de stock toujours dans `products` (avant: la table dépendait de is_non_inventory)
  *   1.4.0 - Fix: fallback sur product_code si product_id est NULL. WorkOrderForm normalise
  *           parfois product_id à NULL pour les SKU texte (ex: "CI71") qui ne passent pas
@@ -24,12 +25,14 @@
 
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { noStoreFetch } from '../../../../../lib/supabaseFetch';
 import { WorkOrderEmailService, WorkOrderPDFService } from '../../../../../lib/services/email-service.js';
 
 // Client Supabase avec clés service
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL,
-  process.env.SUPABASE_SERVICE_ROLE_KEY
+  process.env.SUPABASE_SERVICE_ROLE_KEY,
+  { global: { fetch: noStoreFetch } }
 );
 
 // ============================================
