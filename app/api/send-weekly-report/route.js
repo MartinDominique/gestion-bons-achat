@@ -1,9 +1,10 @@
 /**
  * @file app/api/send-weekly-report/route.js
  * @description Envoi automatique du rapport hebdomadaire (avec rapport inventaire) par courriel (Resend)
- * @version 1.1.0
- * @date 2026-11-03
+ * @version 1.1.1
+ * @date 2026-12-14
  * @changelog
+ *   1.1.1 - Client Supabase créé avec `fetch` sans cache (lib/supabaseFetch.js): Next.js 14 pouvait servir ses lectures depuis le Data Cache figé + revalidate = 0
  *   1.1.0 - `export const dynamic = 'force-dynamic'`: sans cette directive, Next.js 14
  *           met en cache statique une route GET() sans paramètre => le rapport pouvait
  *           être généré à partir de données figées au dernier déploiement
@@ -11,14 +12,19 @@
  */
 import { Resend } from 'resend';
 import { createClient } from '@supabase/supabase-js';
+import { noStoreFetch } from '../../../lib/supabaseFetch';
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL,
-  process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+  { global: { fetch: noStoreFetch } }
 );
 
 // OBLIGATOIRE: route GET() sans paramètre => sinon cache statique Next.js 14
 export const dynamic = 'force-dynamic';
+// OBLIGATOIRE aussi: sans revalidate = 0, Next.js 14 met en cache (pour toujours) les lectures
+// Supabase d'une route GET seule, même avec force-dynamic (voir lib/supabaseFetch.js).
+export const revalidate = 0;
 
 export async function GET() {
   try {

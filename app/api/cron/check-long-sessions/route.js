@@ -1,10 +1,27 @@
+/**
+ * @file app/api/cron/check-long-sessions/route.js
+ * @description Cron: alerte courriel pour les sessions de travail trop longues.
+ * @version 1.0.1
+ * @date 2026-12-14
+ * @changelog
+ *   1.0.1 - Client Supabase créé avec `fetch` sans cache (lib/supabaseFetch.js): Next.js 14 pouvait servir ses lectures depuis le Data Cache figé + force-dynamic / revalidate = 0
+ *   1.0.0 - Version initiale (sans en-tête)
+ */
+
 import { createClient } from '@supabase/supabase-js';
+import { noStoreFetch } from '../../../../lib/supabaseFetch';
 import { Resend } from 'resend';
 import { NextResponse } from 'next/server';
 
+// OBLIGATOIRE: route GET qui lit la base → jamais statique, lectures Supabase jamais mises en cache
+// par Next.js 14 (voir CLAUDE.md « Routes API GET » et lib/supabaseFetch.js).
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL,
-  process.env.SUPABASE_SERVICE_ROLE_KEY
+  process.env.SUPABASE_SERVICE_ROLE_KEY,
+  { global: { fetch: noStoreFetch } }
 );
 
 const resend = new Resend(process.env.RESEND_API_KEY);

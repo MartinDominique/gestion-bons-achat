@@ -7,9 +7,10 @@
  *              fois dans products et non_inventory_items, ou 2 fois dans non_inventory_items.
  *              - GET → { groups: [{ key, items: [fiche complète + _source] }], total_items }
  *              Lecture paginée (codes seulement), puis fiches complètes des seuls doublons.
- * @version 1.0.1
- * @date 2026-11-28
+ * @version 1.0.2
+ * @date 2026-12-14
  * @changelog
+ *   1.0.2 - `export const revalidate = 0` (avec force-dynamic): sans lui, Next.js 14 mettait en cache pour toujours les lectures Supabase d'une route GET seule
  *   1.0.1 - Une seule table (`products`): doublons = codes semblables dans products
  *   1.0.0 - Version initiale
  */
@@ -19,6 +20,9 @@ import { supabaseAdmin } from '../../../../lib/supabaseAdmin';
 import { normalizeSearchKey } from '../../../../lib/utils/productSearch';
 
 export const dynamic = 'force-dynamic';
+// OBLIGATOIRE aussi: sans revalidate = 0, Next.js 14 met en cache (pour toujours) les lectures
+// Supabase d'une route GET seule, même avec force-dynamic (voir lib/supabaseFetch.js).
+export const revalidate = 0;
 
 const PAGE = 1000;
 

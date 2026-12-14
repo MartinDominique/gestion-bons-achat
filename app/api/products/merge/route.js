@@ -17,9 +17,10 @@
  *              Historique de prix: FUSIONNÉ — le prix actuel de la fiche conservée reste le prix
  *              actuel; les prix précédents des 2 fiches + le prix actuel de la fiche retirée sont
  *              classés du plus récent au plus ancien et les 3 plus récents sont gardés (n-1/n-2/n-3).
- * @version 1.2.1
- * @date 2026-11-28
+ * @version 1.2.2
+ * @date 2026-12-14
  * @changelog
+ *   1.2.2 - `export const revalidate = 0` (avec force-dynamic): sans lui, Next.js 14 mettait en cache pour toujours les lectures Supabase d'une route GET seule
  *   1.2.1 - Une seule table (`products`): fiches identifiées par leur code
  *   1.2.0 - Dispositions du Panneau virtuel (panel_layouts: pièces + boîtier retenu) transférées au code gardé
  *   1.1.0 - Fiche « Panneau virtuel » (panel_specs) transférée au code gardé (celle du code gardé
@@ -32,6 +33,9 @@ import { supabaseAdmin } from '../../../../lib/supabaseAdmin';
 import { mergeSpecCode } from '../../../../lib/services/panel-specs';
 
 export const dynamic = 'force-dynamic';
+// OBLIGATOIRE aussi: sans revalidate = 0, Next.js 14 met en cache (pour toujours) les lectures
+// Supabase d'une route GET seule, même avec force-dynamic (voir lib/supabaseFetch.js).
+export const revalidate = 0;
 export const maxDuration = 60;
 
 // Colonnes texte qui portent le code du produit (aucune contrainte FK)

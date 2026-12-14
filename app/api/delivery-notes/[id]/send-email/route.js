@@ -1,9 +1,10 @@
 /**
  * @file app/api/delivery-notes/[id]/send-email/route.js
  * @description API pour envoyer un BL par email (envoi manuel)
- * @version 1.3.1
- * @date 2026-11-28
+ * @version 1.3.2
+ * @date 2026-12-14
  * @changelog
+ *   1.3.2 - Client Supabase créé avec `fetch` sans cache (lib/supabaseFetch.js): Next.js 14 pouvait servir ses lectures depuis le Data Cache figé
  *   1.3.1 - Fusion des items non-inventaire: sortie de stock toujours dans `products` (avant: la table dépendait de is_non_inventory)
  *   1.3.0 - Fix: fallback sur product_code si product_id est NULL (même pattern que BT).
  *           Sans ce fallback, les matériaux avec SKU texte non résolu étaient skippés
@@ -16,11 +17,13 @@
 
 import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { noStoreFetch } from '../../../../../lib/supabaseFetch';
 import { DeliveryNoteEmailService } from '../../../../../lib/services/email-service.js';
 
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL,
-  process.env.SUPABASE_SERVICE_ROLE_KEY
+  process.env.SUPABASE_SERVICE_ROLE_KEY,
+  { global: { fetch: noStoreFetch } }
 );
 
 export async function POST(request, { params }) {

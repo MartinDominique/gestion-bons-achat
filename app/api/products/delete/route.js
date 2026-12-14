@@ -11,9 +11,10 @@
  *                (traçabilité): si un doublon du même code reste, ils y demeurent rattachés
  *              - Les liens « As » ne sont retirés que si plus aucune fiche ne porte ce code
  *              - supabaseAdmin (bypass RLS: work_order_materials est illisible côté client)
- * @version 1.1.1
- * @date 2026-11-28
+ * @version 1.1.2
+ * @date 2026-12-14
  * @changelog
+ *   1.1.2 - `export const revalidate = 0` (avec force-dynamic): sans lui, Next.js 14 mettait en cache pour toujours les lectures Supabase d'une route GET seule
  *   1.1.1 - Une seule table (`products`): fiche identifiée par son code
  *   1.1.0 - Retire aussi la fiche « Panneau virtuel » (panel_specs + photos) quand plus aucune fiche
  *           produit ne porte le code
@@ -25,6 +26,9 @@ import { supabaseAdmin } from '../../../../lib/supabaseAdmin';
 import { deleteSpecForCode } from '../../../../lib/services/panel-specs';
 
 export const dynamic = 'force-dynamic';
+// OBLIGATOIRE aussi: sans revalidate = 0, Next.js 14 met en cache (pour toujours) les lectures
+// Supabase d'une route GET seule, même avec force-dynamic (voir lib/supabaseFetch.js).
+export const revalidate = 0;
 
 const MOVEMENTS_LIMIT = 500;
 

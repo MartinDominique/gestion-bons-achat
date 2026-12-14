@@ -7,9 +7,10 @@
  *              - Support filtre par product_group
  *              - Mode "load all" pour charger tous les produits
  *              - Mode "load by group" pour charger un groupe spécifique
- * @version 1.3.0
- * @date 2026-11-28
+ * @version 1.3.1
+ * @date 2026-12-14
  * @changelog
+ *   1.3.1 - `force-dynamic` + `revalidate = 0` (route GET seule: lectures Supabase jamais mises en cache par Next.js 14)
  *   1.3.0 - Filtres du catalogue (category, manufacturer, stocked, status=a_valider) + mode=filter (liste paginée sans mot-clé)
  *   1.2.0 - Un seul type de produit: recherche dans `products` seulement (max 50, paramètre limit)
  *   1.1.0 - Recherche tolérante: « p1540 » trouve « P1-540 » (tirets/accents ignorés)
@@ -19,6 +20,11 @@
 import { NextResponse } from 'next/server';
 import { supabaseAdmin as supabase } from '../../../../lib/supabaseAdmin';
 import { searchWithFallback } from '../../../../lib/utils/productSearch';
+
+// OBLIGATOIRE: route GET qui lit la base → jamais statique, lectures Supabase jamais mises en cache
+// par Next.js 14 (voir CLAUDE.md « Routes API GET » et lib/supabaseFetch.js).
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
 
 // Filtres du catalogue, communs à tous les modes:
 //   category=ID (une catégorie de niveau 1 inclut ses sous-catégories) · manufacturer=ID | none
