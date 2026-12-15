@@ -775,7 +775,7 @@ composante qui limite. Coûtant calculé = Σ qté × coûtant; bouton « Appliq
 composantes avec note « · kit CODE ×n ». Aucun mouvement sur le code du kit.
 **Un seul niveau:** une composante ne peut pas être un kit (refusé à l'ajout), aucune récursion.
 **Cascades:** `/api/products/rename`, `merge` (`kit_code` + `component_code`) et `delete`. **Backup:** v3.7.0.
-**Sans migration:** aucun kit n'est reconnu (comportement d'avant); la case affiche une erreur explicite.
+Migration `20261215_create_product_kits.sql` **appliquée** (2026-12-15). Sans elle: aucun kit n'est reconnu (comportement d'avant); la case affiche une erreur explicite.
 
 ### panel_specs (Panneau virtuel — fiches techniques)
 ```sql
@@ -1620,7 +1620,7 @@ CRON_SECRET                   # Auth pour cron jobs
     - Non couvert (v1): tableau compact B/O d'un BL (items importés d'un BA) sans pastille « Kit »; « À Commander »
       et BCC traitent un kit comme un produit ordinaire; aucun « désassemblage » (retour des composantes) autre que
       le crédit d'un kit (quantité négative) ou la correction de facture
-    - **Reste:** exécuter la migration `20261215_create_product_kits.sql` dans Supabase Dashboard, puis cocher la case
+    - Migration `20261215_create_product_kits.sql` **appliquée** (2026-12-15), PR #227 fusionnée. **Reste:** cocher la case
       sur un produit et saisir ses composantes; test réel sur la tablette
 
 ### À faire (priorité utilisateur)
