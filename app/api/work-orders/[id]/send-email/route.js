@@ -1,9 +1,11 @@
 /**
  * @file app/api/work-orders/[id]/send-email/route.js
  * @description Envoi du courriel BT (PDF) + sortie de stock.
- * @version 1.2.1
- * @date 2026-12-14
+ * @version 1.4.0
+ * @date 2026-12-15
  * @changelog
+ *   1.4.0 - Produits assemblés (kits): la ligne d'un kit est remplacée par ses composantes à la sortie de stock (lib/services/product-kits.js)
+ *   1.3.0 - Fusion des items non-inventaire: produit et sortie de stock toujours dans `products`
  *   1.2.1 - Client Supabase créé avec `fetch` sans cache (lib/supabaseFetch.js): Next.js 14 pouvait servir ses lectures depuis le Data Cache figé
  *   1.0.0 - Version initiale (sans en-tête)
  */
@@ -22,6 +24,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { noStoreFetch } from '../../../../../lib/supabaseFetch';
 import { WorkOrderEmailService } from '../../../../../lib/services/email-service.js';
+import { expandMaterialsWithKits } from '../../../../../lib/services/product-kits';
 
 // Client Supabase avec clés service (pour contourner RLS)
 const supabaseAdmin = createClient(
@@ -191,7 +194,10 @@ export async function POST(request, { params }) {
       } else if (workOrder.materials && workOrder.materials.length > 0) {
         console.log('📦 Traitement inventaire pour', workOrder.materials.length, 'matériaux');
 
-        for (const material of workOrder.materials) {
+        // Produits assemblés (kits): la ligne du kit est remplacée par ses composantes
+        const { lines: stockMaterials } = await expandMaterialsWithKits(supabaseAdmin, workOrder.materials);
+
+        for (const material of stockMaterials) {
           // Fallback product_code: voir WorkOrderForm.js:1135-1159 (product_id parfois NULL)
           const pid = material.product_id || material.product_code;
           if (!pid || !material.quantity) continue;
@@ -243,7 +249,7 @@ export async function POST(request, { params }) {
                 reference_type: 'work_order',
                 reference_id: null,
                 reference_number: workOrder.bt_number,
-                notes: `BT ${workOrder.bt_number}${isCredit ? ' (CRÉDIT)' : ''} - ${workOrder.client?.company || workOrder.client?.name || 'Client'}`,
+                notes: `BT ${workOrder.bt_number}${isCredit ? ' (CRÉDIT)' : ''} - ${workOrder.client?.company || workOrder.client?.name || 'Client'}${material.kit_note || ''}`,
                 created_at: new Date().toISOString()
               });
 

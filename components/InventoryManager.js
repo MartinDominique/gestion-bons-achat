@@ -8,9 +8,13 @@
  *              - Badge visuel Inventaire vs Non-inventaire
  *              - En main (stock_qty), En commande (AF), Réservé (BT/BL)
  *              - Modal unifié : Édition + Historique mouvements + Historique prix
- * @version 3.26.0
- * @date 2026-12-11
+ * @version 3.27.0
+ * @date 2026-12-15
  * @changelog
+ *   3.27.0 - Produits assemblés (kits): case « Produit assemblé (kit) » (enregistrée tout de suite, ouvre l'onglet),
+ *            onglet « Composantes » (ProductKitPanel: liste, ajout, quantité par kit, retrait, coûtant calculé,
+ *            assemblable), pastille « Kit » sur la ligne, « En main » remplacé par « — » pour un kit (son stock
+ *            sort sur ses composantes), « Stock faible » masqué pour un kit
  *   3.26.0 - Bouton « À ajuster » (balance, sarcelle) à côté de « À commander » sur chaque ligne: note le produit
  *            dans l'onglet « À Ajuster » de la page Inventaire (quantité corrigée plus tard, d'un coup)
  *   3.25.0 - Retrait du bouton « Import » (ancien import CSV d'Acomba: il écrasait prix, stock et groupe des fiches sans confirmation)
@@ -127,6 +131,9 @@ import AssociatedItemsButton from './associations/AssociatedItemsButton';
 import ProductAssociationsPanel from './associations/ProductAssociationsPanel';
 import ProductMergeModal from './inventory/ProductMergeModal';
 import NewProductModal from './inventory/NewProductModal';
+import ProductKitPanel from './inventory/ProductKitPanel';
+import KitBadge from './inventory/KitBadge';
+import { KIT_FIELD_LABEL, KIT_TAB_LABEL, KIT_STOCK_HINT } from '../lib/constants/productKit';
 import { useCatalog } from './catalog/useCatalog';
 import { CategorySelect, BrandSelect } from './catalog/CatalogSelects';
 import PanelSpecPanel from './panel/PanelSpecPanel';
@@ -137,7 +144,7 @@ import {
   Search, Package, Edit, DollarSign, Filter, X,
   ChevronDown, Save, AlertCircle, TrendingUp, TrendingDown,
   Eye, Plus, Trash2, RotateCcw, Upload, ShoppingCart, Clock,
-  History, ArrowDownCircle, ArrowUpCircle, Loader2, FolderOpen, List, Link2, GitMerge, Ruler, Tags, Check
+  History, ArrowDownCircle, ArrowUpCircle, Loader2, FolderOpen, List, Link2, GitMerge, Ruler, Tags, Check, Boxes
 } from 'lucide-react';
 
 export default function InventoryManager() {
@@ -211,12 +218,14 @@ export default function InventoryManager() {
   const [classifying, setClassifying] = useState(false);
   // Suppression en lot: { loading, data: { deletable, kept, missing }, deleting, error }
   const [bulkDelete, setBulkDelete] = useState(null);
-  const [modalTab, setModalTab] = useState('edit'); // 'edit', 'history', 'prices', 'associations', 'panel'
+  const [modalTab, setModalTab] = useState('edit'); // 'edit', 'history', 'prices', 'associations', 'panel', 'kit'
 
   // Panneau virtuel: statut par code ('ok' | 'missing' | 'inactive'), filtre de liste, état de la fiche
   const [panelStatuses, setPanelStatuses] = useState({});
   const [panelFilter, setPanelFilter] = useState('');        // '' | 'yes' | 'no' | 'missing'
   const [panelToggling, setPanelToggling] = useState(false);
+  // Produit assemblé (kit): case enregistrée tout de suite (comme « Panneau virtuel »)
+  const [kitToggling, setKitToggling] = useState(false);
   const [panelDirty, setPanelDirty] = useState(false);
 
   // États pour l'upload d'inventaire
@@ -874,6 +883,33 @@ export default function InventoryManager() {
   };
 
   // ===== MODAL ÉDITION =====
+  // Case « Produit assemblé (kit) »: écrite tout de suite dans la fiche, puis ouvre l'onglet « Composantes ».
+  // Décocher ne supprime jamais les composantes déjà saisies (elles ne servent plus tant que la case est décochée).
+  const toggleKit = async (item, checked) => {
+    if (!item?.product_id || kitToggling) return;
+    if (!checked && !window.confirm(`Décocher « ${KIT_FIELD_LABEL} » pour ${item.product_id} ?\n\nCe produit sortira de l'inventaire comme un produit ordinaire (ses composantes restent enregistrées).`)) return;
+    setKitToggling(true);
+    try {
+      const { data, error } = await supabase
+        .from('products')
+        .update({ is_kit: checked })
+        .eq('product_id', item.product_id)
+        .select('product_id, is_kit');
+      if (error) throw error;
+      if (!data || data.length === 0) throw new Error('aucune ligne modifiée');
+      const patch = { is_kit: !!data[0].is_kit };
+      setEditingItem(prev => (prev ? { ...prev, ...patch } : prev));
+      setDisplayItems(prev => prev.map(it => (it.product_id === item.product_id ? { ...it, ...patch } : it)));
+      if (checked) setModalTab('kit');
+      else if (modalTab === 'kit') setModalTab('edit');
+    } catch (err) {
+      console.error('Erreur case Produit assemblé:', err);
+      alert(`Impossible de modifier « ${KIT_FIELD_LABEL} »: ${err.message || err}\n\n(Si le message parle d'une colonne « is_kit » inconnue, la migration 20261215_create_product_kits.sql n'est pas encore appliquée dans Supabase.)`);
+    } finally {
+      setKitToggling(false);
+    }
+  };
+
   const openEditModal = async (item, initialTab = 'edit') => {
     setEditingItem(item);
     setEditForm({
@@ -1666,6 +1702,7 @@ export default function InventoryManager() {
                             {isProduct ? STOCKED_LABEL : SPECIAL_ORDER_LABEL}
                           </span>
                           <UsdBadge currency={item.purchase_currency} costPriceUsd={item.cost_price_usd} />
+                          <KitBadge product={item} onClick={() => openEditModal(item, 'kit')} className="-my-1" />
                           {getDuplicatesOf(item).length > 0 && (
                             <button
                               type="button"
@@ -1701,7 +1738,7 @@ export default function InventoryManager() {
                               Panneau
                             </button>
                           )}
-                          {stockQty < 10 && isProduct && (
+                          {stockQty < 10 && isProduct && !item.is_kit && (
                             <span className="bg-red-100 dark:bg-red-900/40 text-red-800 dark:text-red-200 px-2 py-1 rounded text-xs">
                               Stock faible
                             </span>
@@ -1743,10 +1780,13 @@ export default function InventoryManager() {
 
                       {/* Quantités */}
                       <div className="flex flex-col items-center mx-3 min-w-[70px] text-xs space-y-0.5">
-                        <div className={`font-semibold ${stockQty < 10 && isProduct ? 'text-red-600' : 'text-gray-900 dark:text-gray-100'}`}>
-                          {stockQty}
+                        <div
+                          className={`font-semibold ${stockQty < 10 && isProduct && !item.is_kit ? 'text-red-600' : 'text-gray-900 dark:text-gray-100'}`}
+                          title={item.is_kit ? KIT_STOCK_HINT : undefined}
+                        >
+                          {item.is_kit ? '—' : stockQty}
                         </div>
-                        <div className="text-[10px] text-gray-400 uppercase tracking-wide">en main</div>
+                        <div className="text-[10px] text-gray-400 uppercase tracking-wide">{item.is_kit ? 'kit' : 'en main'}</div>
                         <div className={`font-medium ${qty.onOrder > 0 ? 'text-blue-600' : 'text-gray-400'}`} title="En commande (AF)">
                           +{qty.onOrder}
                           <span className={`text-[10px] ml-0.5 ${qty.onOrder > 0 ? 'text-blue-400' : 'text-gray-300'}`}>cmd</span>
@@ -1875,6 +1915,19 @@ export default function InventoryManager() {
                 <Link2 className="w-4 h-4 inline mr-1" />
                 Associés
               </button>
+              {!!editingItem.is_kit && (
+                <button
+                  onClick={() => switchModalTab('kit')}
+                  className={`flex-1 py-2.5 px-3 text-sm font-medium border-b-2 transition-colors ${
+                    modalTab === 'kit'
+                      ? 'border-cyan-500 text-cyan-700 dark:text-cyan-400 bg-cyan-50 dark:bg-cyan-950'
+                      : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'
+                  }`}
+                >
+                  <Boxes className="w-4 h-4 inline mr-1" />
+                  {KIT_TAB_LABEL}
+                </button>
+              )}
               {isPanelActive(editingItem.product_id) && (
                 <button
                   onClick={() => switchModalTab('panel')}
@@ -2161,6 +2214,28 @@ export default function InventoryManager() {
                     </span>
                   </label>
 
+                  {/* Produit assemblé (kit): enregistré tout de suite, ouvre l'onglet « Composantes » */}
+                  <label className="flex items-start gap-3 min-h-[44px] cursor-pointer rounded-lg border border-cyan-200 dark:border-cyan-800 bg-cyan-50 dark:bg-cyan-950/40 p-3">
+                    {kitToggling ? (
+                      <Loader2 className="w-5 h-5 animate-spin text-cyan-600 flex-shrink-0 mt-0.5" />
+                    ) : (
+                      <input
+                        type="checkbox"
+                        checked={!!editingItem.is_kit}
+                        onChange={(e) => toggleKit(editingItem, e.target.checked)}
+                        className="mt-0.5 h-5 w-5 rounded border-gray-300 dark:border-gray-600 text-cyan-600 focus:ring-cyan-500 flex-shrink-0"
+                      />
+                    )}
+                    <span className="text-sm">
+                      <span className="font-medium text-cyan-900 dark:text-cyan-200">{KIT_FIELD_LABEL}</span>
+                      <span className="block text-xs text-cyan-800 dark:text-cyan-400">
+                        {editingItem.is_kit
+                          ? <>Ses composantes sortent de l'inventaire à sa place — voir l'onglet « {KIT_TAB_LABEL} »</>
+                          : <>Ce produit est fabriqué avec d'autres produits de l'inventaire (boîtier, disjoncteurs, rail…). Le client ne voit que ce produit; ce sont les composantes qui sortent du stock.</>}
+                      </span>
+                    </span>
+                  </label>
+
                   {/* Quantités en commande et réservé */}
                   {(() => {
                     const qty = quantityMap[editingItem.product_id] || { onOrder: 0, reserved: 0 };
@@ -2228,6 +2303,25 @@ export default function InventoryManager() {
                   userId={currentUser?.id || null}
                   onDirtyChange={setPanelDirty}
                   onSaved={(spec, status) => setPanelStatuses(prev => ({ ...prev, [editingItem.product_id]: status }))}
+                />
+              )}
+
+              {/* === ONGLET COMPOSANTES (produit assemblé) === */}
+              {modalTab === 'kit' && !!editingItem.is_kit && (
+                <ProductKitPanel
+                  key={editingItem.product_id}
+                  kitCode={editingItem.product_id}
+                  kitDescription={editingItem.description || ''}
+                  kitCostPrice={editForm.cost_price}
+                  userId={currentUser?.id || null}
+                  onKitChanged={(d) => {
+                    if (d && d.cost_applied && d.cost_price != null) {
+                      const cost = parseFloat(d.cost_price) || 0;
+                      setEditForm(f => ({ ...f, cost_price: cost.toString() }));
+                      setEditingItem(prev => (prev ? { ...prev, cost_price: cost } : prev));
+                      setDisplayItems(prev => prev.map(it => (it.product_id === editingItem.product_id ? { ...it, cost_price: cost } : it)));
+                    }
+                  }}
                 />
               )}
 

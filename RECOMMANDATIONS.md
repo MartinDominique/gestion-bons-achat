@@ -3444,6 +3444,60 @@ cellulaire 390 px sans défilement horizontal, application d'un lot, rapport, pa
 
 Migration `20261211b_create_items_to_adjust.sql` **appliquée** (2026-12-11). **Reste:** test réel sur la tablette.
 
+## Inventaire — Produits assemblés (kits): un produit vendu, ses composantes sorties de l'inventaire ✅ COMPLETE (2026-12-15)
+
+**Demande de Martin (2026-12-15):** « créer un produit (un item) avec des items intégrés dedans qui est déjà dans
+l'inventaire. Quand je facture ce produit, tous les items incorporés se déduisent de l'inventaire sans que le client
+voie tous les items installés. »
+
+**Principe retenu:**
+- Un kit est une fiche `products` ordinaire (code, description, vendant) avec la case **« Produit assemblé (kit) »**
+  (`products.is_kit`) et un onglet **« Composantes »** (table `product_kit_components`: code composante + quantité
+  PAR unité du kit + note).
+- **Le client ne voit que le kit**: BT, BL, facture, PDF, courriel inchangés (les composantes ne sont jamais écrites
+  dans `work_order_materials` / `delivery_note_materials` / `line_items`).
+- **Le stock sort sur les composantes**, jamais sur le kit: à chaque sortie de stock (signature BT, envoi BT,
+  signature BL, expédition sans signature, envoi BL, correction de facture `sync-inventory`, déduction « Varia »)
+  et dans le calcul « Réservé » (BT/BL brouillons), la ligne du kit est remplacée par ses composantes
+  (qté kit × qté par kit) via `lib/services/product-kits.js`. Mouvements d'inventaire sur le code de chaque
+  composante avec la note « BT-… - Client · kit CODE ×n ». Un kit en crédit (quantité négative) ramène ses composantes.
+- **Un kit n'a pas de stock**: la liste Inventaire affiche « — / kit » au lieu de « En main »; l'onglet
+  « Composantes » affiche les **kits assemblables** (min ⌊en main / qté par kit⌋) et la composante qui limite.
+- **Coûtant**: calculé = Σ qté × coûtant des composantes; bouton « Appliquer ce coûtant au kit » (passe par
+  `buildPriceShiftUpdates` → « Hist. Prix »). Le vendant du kit est fixé par Martin, jamais touché.
+- **Un seul niveau**: une composante ne peut pas être un kit (refusé à l'ajout), un kit déjà composante d'un autre
+  est refusé. Aucune récursion dans le calcul.
+- **Tolérance**: tant que la migration n'est pas appliquée, aucun kit n'est reconnu et tout fonctionne comme avant;
+  la case « Produit assemblé » affiche alors une erreur explicite.
+
+**Fichiers:**
+- `supabase/migrations/20261215_create_product_kits.sql` (nouveau)
+- `lib/utils/kitExpansion.js` + `kitExpansion.test.js` (nouveaux, 10 tests) · `lib/constants/productKit.js` (nouveau)
+- `lib/services/product-kits.js` + `product-kits.test.js` (nouveaux, 8 tests sur base simulée)
+- `app/api/product-kits/route.js`, `[id]/route.js`, `apply-cost/route.js` (nouveaux)
+- Sorties de stock: `app/api/work-orders/[id]/complete-signature/route.js` v1.5.0, `app/api/work-orders/[id]/send-email/route.js`
+  v1.4.0, `app/api/delivery-notes/[id]/send-email/route.js` v1.4.0, `lib/services/delivery-note-finalize.js` v1.1.0,
+  `lib/services/invoice-inventory.js` v1.2.0, `app/api/inventory/reservations/route.js` v1.5.0
+- UI: `components/InventoryManager.js` v3.27.0, `components/inventory/ProductKitPanel.js` + `KitBadge.js` (nouveaux),
+  `components/work-orders/MaterialSelector.js` v1.16.0, `components/invoices/InvoiceProductSearch.js` v1.2.0,
+  `components/invoices/InvoiceEditor.js` v2.19.0, `app/api/products/route.js` v1.4.0
+- Cascades et backup: `app/api/products/rename/route.js` v1.4.0, `merge/route.js` v1.3.0, `delete/route.js` v1.2.0,
+  `components/inventory/ProductMergeModal.js` v1.2.0, `app/api/cron/backup/route.ts` v3.7.0
+
+**Checklist:**
+- [x] Migration SQL + RLS + index + trigger
+- [x] Table ajoutée au backup
+- [x] Expansion des kits à toutes les sorties de stock + facture + Varia + Réservé
+- [x] Fiche Inventaire: case + onglet Composantes + pastille + En main
+- [x] BT/BL et facturation: pastille « Kit », « En main » remplacé par le rappel
+- [x] Cascades renommage / fusion / suppression
+- [x] Tests unitaires (`npm test`) + `next build`
+- [ ] Exécuter la migration `20261215_create_product_kits.sql` dans Supabase Dashboard
+- [ ] Test réel sur la tablette (cocher un kit, saisir les composantes, signer un BT avec ce kit, vérifier les mouvements)
+
+**Non couvert (v1):** tableau compact B/O d'un BL (items importés d'un BA) sans pastille « Kit »; « À Commander »
+et BCC traitent un kit comme un produit ordinaire; pas d'« assemblage » préalable (le stock ne sort qu'à la vente).
+
 ---
 
-*Document genere le 2026-02-05, mis a jour le 2026-12-14 par Claude AI*
+*Document genere le 2026-02-05, mis a jour le 2026-12-15 par Claude AI*

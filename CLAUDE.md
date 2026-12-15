@@ -514,6 +514,9 @@ const total = subtotal + tps + tvq;
 /api/reports/payments/send-email       → Envoi rapport de paiements PDF au comptable (CC bureau)
 /api/product-associations              → Items associés « As » (GET ?parent= / ?child= / ?codes=&mode=counts, POST création)
 /api/product-associations/[id]         → PUT (quantité par défaut, note) / DELETE lien associé
+/api/product-kits                      → Produits assemblés (kits): GET ?kit=CODE (composantes enrichies, coûtant total, assemblable) / ?component=CODE (kits qui l'utilisent) / POST ajout d'une composante
+/api/product-kits/[id]                 → PUT (quantité par kit, note) / DELETE composante
+/api/product-kits/apply-cost           → POST: coûtant du kit = somme des composantes (Hist. Prix), vendant intact
 /api/panel-specs                       → Panneau virtuel: fiche technique par code (GET ?code= / ?mode=status / ?mode=library / ?mode=products&filter=yes|missing, PUT upsert)
 /api/panel-layouts                     → Panneau virtuel: dispositions (GET liste / ?mode=submissions, POST vide | { from_submission } | { duplicate_from })
 /api/panel-layouts/[id]                → Panneau virtuel: une disposition (GET, PUT sauvegarde avec verrou de version → 409, DELETE)
@@ -546,6 +549,9 @@ lib/utils/adjustList.js             → Liste « À Ajuster »: quantité compt�
 lib/constants/paymentTerms.js       → Source unique conditions de paiement (liste, défaut, échéance) + mention d'intérêts (Soum./Facture/État de compte — jamais BT/BL)
 lib/utils/productSearch.js          → Recherche produits tolérante (tirets/accents ignorés)
 lib/services/product-associations.js → Helpers serveur items associés (lookupProducts par code, normalizeCode)
+lib/services/product-kits.js        → Produits assemblés (kits), serveur: loadKits, expandMaterialsWithKits (sorties de stock BT/BL), expandQuantityMapWithKits (facture, Varia, Réservé), kitSummary
+lib/utils/kitExpansion.js           → Produits assemblés: calculs purs et testés (kit → composantes, coûtant, assemblable) — tests: npm test
+lib/constants/productKit.js         → Produits assemblés: libellés (« Produit assemblé (kit) », « Kit », onglet « Composantes ») + isKit()
 lib/utils/associationsCache.js      → Cache client des compteurs « As » (1 requête groupée par écran) + hook useAssociationCount
 lib/panel/specs.ts                  → Panneau virtuel: module pur (listes, mm ↔ po, dimensions manquantes, validation)
 lib/panel/layout.ts                 → Panneau virtuel: CALCULS purs et testés (conflits, fond requis, profondeur, chaleur, boîtiers) — tests: npm test
@@ -600,6 +606,8 @@ components/notes/NoteForm.js                  → Modal créer/éditer note + s�
 components/associations/AssociatedItemsButton.js → Carré « As » (items associés) sur une ligne produit (BT/BL/Soum./AF/Inventaire)
 components/associations/AssociatedItemsModal.js  → Fenêtre « As »: cocher les associés à ajouter (portail, 44 px)
 components/associations/ProductAssociationsPanel.js → Panneau partagé: liste des associés, sélection, ajout/retrait de liens, « Suggéré par »
+components/inventory/ProductKitPanel.js       → Onglet « Composantes » d'un produit assemblé (liste, ajout par recherche, qté par kit, retrait, coûtant calculé, assemblable)
+components/inventory/KitBadge.js              → Pastille « Kit » (Inventaire, recherche BT/BL, recherche et lignes de facture)
 ```
 
 ---
@@ -748,6 +756,27 @@ dans la fenêtre « As » d'un module (« Associer un produit à … », retrait
 **Renommage de code:** `/api/products/rename` cascade `parent_code` + `child_code`.
 **RLS:** authenticated (liste partagée). **Backup:** table dans `app/api/cron/backup/route.ts`.
 
+### product_kit_components (Produits assemblés — kits)
+```sql
+id (UUID), kit_code, component_code,     -- codes produits TEXTE (products.product_id), sans FK
+quantity,                                -- qté de la composante consommée PAR UNITÉ du kit (NUMERIC 12,4 > 0)
+sort_order, notes, user_id, created_at, updated_at
+UNIQUE (kit_code, component_code), CHECK (kit_code <> component_code)
+```
+**But:** vendre UN produit (ex. panneau assemblé) qui consomme PLUSIEURS produits de l'inventaire. Le client ne voit
+que le kit (BT, BL, facture, PDF, courriel): **les composantes n'apparaissent jamais sur un document client**.
+**Fiche:** `products.is_kit = true` (case « Produit assemblé (kit) », enregistrée tout de suite comme « Panneau
+virtuel ») + onglet **« Composantes »** (`ProductKitPanel.js`). Un kit **n'a pas de stock**: « En main » affiche « — »
+dans la liste et « kit » sur la facture; l'onglet montre les **kits assemblables** (min ⌊en main / qté par kit⌋) et la
+composante qui limite. Coûtant calculé = Σ qté × coûtant; bouton « Appliquer ce coûtant au kit » (Hist. Prix, vendant intact).
+**Sortie de stock:** partout où le stock sort (signature / envoi BT, signature / expédition / envoi BL, facture
+`sync-inventory`, déduction Varia) et dans « Réservé », la ligne du kit est **remplacée par ses composantes**
+(qté kit × qté par kit) via `expandMaterialsWithKits()` / `expandQuantityMapWithKits()`; mouvements sur les codes des
+composantes avec note « · kit CODE ×n ». Aucun mouvement sur le code du kit.
+**Un seul niveau:** une composante ne peut pas être un kit (refusé à l'ajout), aucune récursion.
+**Cascades:** `/api/products/rename`, `merge` (`kit_code` + `component_code`) et `delete`. **Backup:** v3.7.0.
+**Sans migration:** aucun kit n'est reconnu (comportement d'avant); la case affiche une erreur explicite.
+
 ### panel_specs (Panneau virtuel — fiches techniques)
 ```sql
 id (UUID), product_code (TEXT UNIQUE, sans FK), active, kind ('component'|'enclosure'),
@@ -815,6 +844,7 @@ manufacturer_id,            -- FK manufacturers (marque ≠ fournisseur)
 category_status,            -- 'auto' | 'a_valider' | 'manuel'
 category_suggestion_id, category_alt_id,   -- suggestions (description / ancien groupe) des produits à valider
 is_non_inventory,           -- « Tenu en stock » oui/non: false = tenu en stock, true = commande spéciale
+is_kit,                     -- « Produit assemblé (kit) »: ses composantes (product_kit_components) sortent de l'inventaire à sa place
 legacy_non_inventory_id,    -- id de l'ancienne fiche non_inventory_items (NULL = produit d'origine)
 cost_price_1st, cost_price_2nd, cost_price_3rd,
 selling_price_1st, selling_price_2nd, selling_price_3rd,
@@ -1565,6 +1595,34 @@ CRON_SECRET                   # Auth pour cron jobs
     - Vérifié: `npm test` (102), `next build`, Playwright (desktop 1280 + cellulaire 390, API simulée)
     - Migration `20261211b_create_items_to_adjust.sql` **appliquée** (2026-12-11). **Reste:** test réel sur la tablette
 
+56. ~~**Produits assemblés (kits): un produit vendu, ses composantes sorties de l'inventaire**~~ - ✅ COMPLÉTÉ (2026-12-15)
+    - Besoin (Martin): créer un produit « avec des items intégrés dedans » déjà dans l'inventaire; le facturer
+      déduit toutes les composantes sans que le client voie les items installés
+    - `supabase/migrations/20261215_create_product_kits.sql` — `products.is_kit` + table `product_kit_components`
+      (UNIQUE kit/composante, qté > 0, RLS authenticated, trigger)
+    - `lib/utils/kitExpansion.js` + `kitExpansion.test.js` (10 tests) — kit → composantes, coûtant, assemblable
+    - `lib/services/product-kits.js` + `product-kits.test.js` (8 tests, base simulée) — `loadKits` (2-3 requêtes par
+      document), `expandMaterialsWithKits`, `expandQuantityMapWithKits`, `kitSummary`, `kitsUsingComponent`;
+      tolère la migration absente
+    - Sorties de stock branchées: `work-orders/[id]/complete-signature` v1.5.0, `work-orders/[id]/send-email` v1.4.0,
+      `delivery-notes/[id]/send-email` v1.4.0, `lib/services/delivery-note-finalize.js` v1.1.0 (signature + expédition
+      sans signature); `lib/services/invoice-inventory.js` v1.2.0 (facture + Varia: référence ET cible ramenées aux
+      composantes avant le delta); `inventory/reservations` v1.5.0 (kit sur BT/BL brouillon → composantes réservées,
+      `via_kit`)
+    - API: `app/api/product-kits/route.js` (GET/POST), `[id]/route.js` (PUT/DELETE), `apply-cost/route.js`
+    - UI: `InventoryManager.js` v3.27.0 (case, onglet « Composantes », pastille « Kit », « En main — »),
+      `components/inventory/ProductKitPanel.js` + `KitBadge.js` (nouveaux), `lib/constants/productKit.js` (nouveau),
+      `MaterialSelector.js` v1.16.0 (BT + BL), `InvoiceProductSearch.js` v1.2.0, `InvoiceEditor.js` v2.19.0,
+      `app/api/products/route.js` v1.4.0 (`is_kit` renvoyé, repli sans la colonne)
+    - Cascades: `rename` v1.4.0, `merge` v1.3.0 (+ libellé `ProductMergeModal.js` v1.2.0), `delete` v1.2.0; backup v3.7.0
+    - **Règles:** un kit n'a pas de stock (jamais de mouvement sur son code); un seul niveau; toute nouvelle sortie
+      de stock passe par `expandMaterialsWithKits()`; le PDF/courriel client ne montre que la ligne du kit
+    - Non couvert (v1): tableau compact B/O d'un BL (items importés d'un BA) sans pastille « Kit »; « À Commander »
+      et BCC traitent un kit comme un produit ordinaire; aucun « désassemblage » (retour des composantes) autre que
+      le crédit d'un kit (quantité négative) ou la correction de facture
+    - **Reste:** exécuter la migration `20261215_create_product_kits.sql` dans Supabase Dashboard, puis cocher la case
+      sur un produit et saisir ses composantes; test réel sur la tablette
+
 ### À faire (priorité utilisateur)
 6. **Statut soumissions** - Import partiel + changement auto "Acceptée" + ref croisée BA
 7. **Bandeau alertes** - BA orphelins / AF reçus sans livraison (reste Phase 3)
@@ -1930,6 +1988,8 @@ Réception directe  → stock_qty += quantité reçue     (mouvement IN, sans AF
 Ajustement inv.    → stock_qty += ou -= quantité      (mouvement IN ou OUT, prise d'inventaire)
 BT Envoi email     → stock_qty -= quantité matériaux  (mouvement OUT)
 BL Envoi email     → stock_qty -= quantité livrée     (mouvement OUT)
+Produit assemblé   → la ligne du kit est remplacée par ses composantes (qté kit × qté par kit) avant la sortie:
+                     mouvements sur les composantes (note « · kit CODE ×n »), jamais sur le code du kit
 ```
 
 Les mouvements sont enregistrés dans `inventory_movements`:

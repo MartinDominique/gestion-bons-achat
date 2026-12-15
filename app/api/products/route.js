@@ -3,9 +3,10 @@
  * @description API GET produits (inventaire + non-inventaire) pour la recherche de matériaux (BT/BL)
  *              - Mode inventory_only: produits de la table products (paginé)
  *              - Mode non_inventory_only: produits de la table non_inventory_items
- * @version 1.3.1
- * @date 2026-12-14
+ * @version 1.4.0
+ * @date 2026-12-15
  * @changelog
+ *   1.4.0 - Renvoie `is_kit` (produit assemblé) pour la pastille « Kit » des BT/BL; repli sans la colonne si la migration n'est pas appliquée
  *   1.3.1 - `force-dynamic` + `revalidate = 0` (route GET seule: lectures Supabase jamais mises en cache par Next.js 14)
  *   1.3.0 - Un seul type de produit: retourne tous les produits de `products` (+ is_non_inventory); le mode non_inventory_only ne retourne plus rien
  *   1.2.0 - Recherche tolérante: « p1540 » trouve « P1-540 » (tirets/accents ignorés)
@@ -45,7 +46,7 @@ export async function GET(request) {
     // MODE 2: TOUS LES PRODUITS (avec pagination)
     // ========================================
     // Recherche tolérante: « p1540 » trouve « P1-540 » (tirets/accents ignorés)
-    const buildProductsQuery = (orFilter) => {
+    const buildProductsQuery = (orFilter, withKit = true) => {
       let q = supabase
         .from('products')
         .select(`
@@ -56,7 +57,7 @@ export async function GET(request) {
           cost_price,
           stock_qty,
           product_group,
-          is_non_inventory
+          is_non_inventory${withKit ? ',\n          is_kit' : ''}
         `);
 
       if (orFilter) q = q.or(orFilter);
@@ -73,9 +74,15 @@ export async function GET(request) {
       return q;
     };
 
-    const { data, error } = search
-      ? await searchWithFallback(buildProductsQuery, search, ['description', 'product_id', 'product_group'])
-      : await buildProductsQuery(null);
+    const runQuery = (withKit) => (search
+      ? searchWithFallback((orFilter) => buildProductsQuery(orFilter, withKit), search, ['description', 'product_id', 'product_group'])
+      : buildProductsQuery(null, withKit));
+
+    let { data, error } = await runQuery(true);
+    // Migration « produits assemblés » non appliquée (colonne is_kit absente) → même réponse qu'avant
+    if (error && /is_kit/i.test(error.message || '')) {
+      ({ data, error } = await runQuery(false));
+    }
 
     if (error) {
       console.error('Erreur products:', error);
@@ -95,7 +102,8 @@ export async function GET(request) {
       selling_price: product.selling_price || 0,
       stock_qty: product.stock_qty || 0,
       is_non_inventory: !!product.is_non_inventory,
-      is_inventory: !product.is_non_inventory
+      is_inventory: !product.is_non_inventory,
+      is_kit: !!product.is_kit
     })) || [];
 
     return NextResponse.json(formatted);

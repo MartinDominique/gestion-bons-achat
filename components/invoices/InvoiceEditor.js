@@ -37,9 +37,11 @@
  *                ajuste l'inventaire selon les quantités de la fiche et marque le BT/BL
  *                « Varia » (invoice_id = -2). « Imprimer » et « Sauvegarder & Envoyer » restent
  *                affichés mais répondent « NE FONCTIONNE PAS ».
- * @version 2.18.1
- * @date 2026-11-28
+ * @version 2.19.0
+ * @date 2026-12-15
  * @changelog
+ *   2.19.0 - Produits assemblés (kits): « En main: kit » sur les lignes matériau d'un kit (son stock sort sur ses
+ *            composantes à la sauvegarde, via sync-inventory). La facture client ne montre toujours que le kit
  *   2.18.1 - Fusion des items non-inventaire dans `products` (un seul type de produit): ne lit plus que la table `products`
  *   2.18.0 - Voyant rouge aussi quand le prix vendant d'un matériau est à 0 $ (coûtant à 0 ou
  *            inconnu compris): carré rouge + icône + bandeau « n article(s) avec un prix
@@ -627,7 +629,7 @@ export default function InvoiceEditor({ source, invoice, settings, onClose }) {
       try {
         const { data: products } = await supabase
           .from('products')
-          .select('product_id, description, cost_price, selling_price, stock_qty, supplier, cost_price_1st, selling_price_1st, cost_price_2nd, selling_price_2nd, cost_price_3rd, selling_price_3rd')
+          .select('product_id, description, cost_price, selling_price, stock_qty, supplier, is_kit, cost_price_1st, selling_price_1st, cost_price_2nd, selling_price_2nd, cost_price_3rd, selling_price_3rd')
           .in('product_id', allIds);
 
         const map = {};
@@ -1712,7 +1714,7 @@ export default function InvoiceEditor({ source, invoice, settings, onClose }) {
                     {line.type === 'material' && productInfo && (
                       <div className="flex items-center gap-3 text-xs text-gray-500 dark:text-gray-400 bg-gray-50 dark:bg-gray-800 rounded px-2 py-1.5">
                         <span>Coûtant: <span className="font-medium text-gray-700 dark:text-gray-300">{formatCurrency(productInfo.cost_price)}</span></span>
-                        <span>En main: <span className="font-medium text-gray-700 dark:text-gray-300">{parseFloat(productInfo.stock_qty) || 0}</span></span>
+                        <span>En main: <span className="font-medium text-gray-700 dark:text-gray-300" title={productInfo.is_kit ? 'Produit assemblé: le stock sort sur ses composantes' : undefined}>{productInfo.is_kit ? 'kit' : (parseFloat(productInfo.stock_qty) || 0)}</span></span>
                         <span className={`font-medium flex items-center gap-1 ${lowMargin ? 'text-red-600 dark:text-red-400' : getMarginColor(productInfo.cost_price, line.unit_price)}`}>
                           {lowMargin && <AlertTriangle className="w-3 h-3" />}
                           {getMarginPercentage(productInfo.cost_price, line.unit_price)}
@@ -1822,7 +1824,7 @@ export default function InvoiceEditor({ source, invoice, settings, onClose }) {
                         <div className="col-span-4"></div>
                         <div className="col-span-8 flex items-center gap-4 text-xs text-gray-500 dark:text-gray-400 pl-1">
                           <span>Coûtant: <span className="font-medium text-gray-700 dark:text-gray-300">{formatCurrency(productInfo.cost_price)}</span></span>
-                          <span>En main: <span className="font-medium text-gray-700 dark:text-gray-300">{parseFloat(productInfo.stock_qty) || 0}</span></span>
+                          <span>En main: <span className="font-medium text-gray-700 dark:text-gray-300" title={productInfo.is_kit ? 'Produit assemblé: le stock sort sur ses composantes' : undefined}>{productInfo.is_kit ? 'kit' : (parseFloat(productInfo.stock_qty) || 0)}</span></span>
                           <span className={`font-medium flex items-center gap-1 ${lowMargin ? 'text-red-600 dark:text-red-400' : getMarginColor(productInfo.cost_price, line.unit_price)}`}>
                             {lowMargin && <AlertTriangle className="w-3 h-3" />}
                             Marge: {getMarginPercentage(productInfo.cost_price, line.unit_price)}
@@ -2017,7 +2019,7 @@ export default function InvoiceEditor({ source, invoice, settings, onClose }) {
                         </div>
                         {line.type === 'material' && cost !== null && (
                           <div className="flex items-center gap-3 text-xs text-gray-500 dark:text-gray-400">
-                            {productInfo && <span>En main: <span className="font-medium text-gray-700 dark:text-gray-300">{parseFloat(productInfo.stock_qty) || 0}</span></span>}
+                            {productInfo && <span>En main: <span className="font-medium text-gray-700 dark:text-gray-300" title={productInfo.is_kit ? 'Produit assemblé: le stock sort sur ses composantes' : undefined}>{productInfo.is_kit ? 'kit' : (parseFloat(productInfo.stock_qty) || 0)}</span></span>}
                             <span className={`font-medium flex items-center gap-1 ${lowMargin ? 'text-red-600 dark:text-red-400' : getMarginColor(cost, line.unit_price)}`}>
                               {lowMargin && <AlertTriangle className="w-3 h-3" />}
                               Marge: {getMarginPercentage(cost, line.unit_price)}
@@ -2096,7 +2098,7 @@ export default function InvoiceEditor({ source, invoice, settings, onClose }) {
                           <div className="grid grid-cols-12 gap-2 mt-0.5">
                             <div className="col-span-4"></div>
                             <div className="col-span-8 flex items-center gap-4 text-xs text-gray-500 dark:text-gray-400 pl-1">
-                              {productInfo && <span>En main: <span className="font-medium text-gray-700 dark:text-gray-300">{parseFloat(productInfo.stock_qty) || 0}</span></span>}
+                              {productInfo && <span>En main: <span className="font-medium text-gray-700 dark:text-gray-300" title={productInfo.is_kit ? 'Produit assemblé: le stock sort sur ses composantes' : undefined}>{productInfo.is_kit ? 'kit' : (parseFloat(productInfo.stock_qty) || 0)}</span></span>}
                               <span className={`font-medium flex items-center gap-1 ${lowMargin ? 'text-red-600 dark:text-red-400' : getMarginColor(cost, line.unit_price)}`}>
                                 {lowMargin && <AlertTriangle className="w-3 h-3" />}
                                 Marge: {getMarginPercentage(cost, line.unit_price)}

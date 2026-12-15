@@ -4,9 +4,10 @@
  *              (même recherche tolérante que BT/BL/Inventaire via /api/products/search:
  *              « p1540 » trouve « P1-540 »). Liste déroulante: code, description, vendant,
  *              En main, unité. Un tap → onSelect(product). Cibles tactiles 44 px.
- * @version 1.1.1
- * @date 2026-11-28
+ * @version 1.2.0
+ * @date 2026-12-15
  * @changelog
+ *   1.2.0 - Pastille « Kit » (produit assemblé) dans les résultats
  *   1.1.1 - Pastille « Cmd spéciale » (attribut is_non_inventory) au lieu de « Non-inv. »
  *   1.1.0 - Résultats affichés dans le flux (sous le champ) au lieu d'une superposition:
  *           le cadre des lignes (overflow-hidden) et la zone défilante de la modale
@@ -18,6 +19,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Search, Loader2, Package, X } from 'lucide-react';
+import KitBadge from '../inventory/KitBadge';
 
 const formatCurrency = (amount) =>
   new Intl.NumberFormat('fr-CA', { style: 'currency', currency: 'CAD' }).format(amount || 0);
@@ -144,6 +146,7 @@ export default function InvoiceProductSearch({ onSelect, placeholder = 'Ajouter 
                       {p.is_non_inventory && (
                         <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-orange-100 dark:bg-orange-900/40 text-orange-700 dark:text-orange-300">Cmd spéciale</span>
                       )}
+                      <KitBadge product={p} />
                     </div>
                     <div className="text-sm text-gray-800 dark:text-gray-200 truncate">{p.description}</div>
                     <div className="text-xs text-gray-500 dark:text-gray-400 flex gap-3 flex-wrap">
