@@ -3492,7 +3492,7 @@ voie tous les items installés. »
 - [x] BT/BL et facturation: pastille « Kit », « En main » remplacé par le rappel
 - [x] Cascades renommage / fusion / suppression
 - [x] Tests unitaires (`npm test`) + `next build`
-- [ ] Exécuter la migration `20261215_create_product_kits.sql` dans Supabase Dashboard
+- [x] Exécuter la migration `20261215_create_product_kits.sql` dans Supabase Dashboard — **appliquée** (2026-12-15, colonne, table, 4 policies RLS vérifiées); PR #227 fusionnée
 - [ ] Test réel sur la tablette (cocher un kit, saisir les composantes, signer un BT avec ce kit, vérifier les mouvements)
 
 **Non couvert (v1):** tableau compact B/O d'un BL (items importés d'un BA) sans pastille « Kit »; « À Commander »
