@@ -17,11 +17,12 @@
  *              Historique de prix: FUSIONNÉ — le prix actuel de la fiche conservée reste le prix
  *              actuel; les prix précédents des 2 fiches + le prix actuel de la fiche retirée sont
  *              classés du plus récent au plus ancien et les 3 plus récents sont gardés (n-1/n-2/n-3).
- * @version 1.2.2
- * @date 2026-12-14
+ * @version 1.3.0
+ * @date 2026-12-15
  * @changelog
  *   1.2.2 - `export const revalidate = 0` (avec force-dynamic): sans lui, Next.js 14 mettait en cache pour toujours les lectures Supabase d'une route GET seule
  *   1.2.1 - Une seule table (`products`): fiches identifiées par leur code
+ *   1.3.0 - Composantes de kits (product_kit_components: kit_code + component_code) transférées au code gardé
  *   1.2.0 - Dispositions du Panneau virtuel (panel_layouts: pièces + boîtier retenu) transférées au code gardé
  *   1.1.0 - Fiche « Panneau virtuel » (panel_specs) transférée au code gardé (celle du code gardé
  *           prime si les deux en ont une); table quote_items retirée (supprimée de la base, jamais utilisée)
@@ -49,6 +50,8 @@ const CODE_COLUMNS = [
   { table: 'items_to_order', column: 'product_id', key: 'items_to_order' },
   { table: 'items_to_order', column: 'product_code', key: 'items_to_order' },
   { table: 'panel_layouts', column: 'enclosure_code', key: 'panel_layouts', optional: true },
+  { table: 'product_kit_components', column: 'kit_code', key: 'kit_components', optional: true },
+  { table: 'product_kit_components', column: 'component_code', key: 'kit_components', optional: true },
 ];
 
 // Colonnes JSONB (tableau d'articles) dont chaque article porte product_id

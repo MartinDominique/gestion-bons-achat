@@ -7,9 +7,10 @@
  *                le stock additionné et l'historique de prix fusionné
  *              - Confirmation explicite, puis POST /api/products/merge
  *              Portail (z-80), feuille en bas sur cellulaire, touch targets 44 px.
- * @version 1.1.1
- * @date 2026-11-28
+ * @version 1.2.0
+ * @date 2026-12-15
  * @changelog
+ *   1.2.0 - Libellé du compteur « composante(s) de kit » (produits assemblés) dans l'aperçu de fusion
  *   1.1.1 - Une seule table (`products`); libellés « Tenu en stock » / « Commande spéciale »
  *   1.1.0 - Prop `suggestions`: les fiches au code semblable sont proposées d'emblée (« Codes semblables »)
  *   1.0.0 - Version initiale
@@ -40,6 +41,7 @@ const COUNT_LABELS = [
   ['associations', 'lien(s) « As »'],
   ['panel_specs', 'fiche Panneau virtuel'],
   ['panel_layouts', 'disposition(s) de panneau'],
+  ['kit_components', 'composante(s) de kit (produit assemblé)'],
 ];
 
 function ChoiceCard({ selected, onSelect, title, subtitle, disabled }) {

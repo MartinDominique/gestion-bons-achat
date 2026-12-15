@@ -3,9 +3,11 @@
  * @description API serveur pour calculer les quantités "En commande" (AF) et "Réservé" (BT/BL non signés)
  *              par product_id, ainsi que le détail des documents qui réservent chaque item.
  *              Utilise supabaseAdmin pour bypass RLS (notamment sur work_order_materials).
- * @version 1.4.1
- * @date 2026-12-14
+ * @version 1.5.0
+ * @date 2026-12-15
  * @changelog
+ *   1.5.0 - Produits assemblés (kits): un kit sur un BT/BL brouillon réserve ses composantes
+ *           (qté kit × qté par kit), détail `via_kit`; le kit garde aussi sa propre ligne « Réservé »
  *   1.4.1 - `export const revalidate = 0`: avec `force-dynamic` seul, Next.js 14 exécutait la route mais servait ses 6 lectures Supabase depuis le Data Cache (figé depuis des semaines, survit aux déploiements) → « En commande +0 », « Réservé −0 » (OSTWCCJF, ACH-2612-006). Voir lib/supabaseFetch.js
  *   1.4.0 - Fix « En commande » qui ne baissait pas à la réception (CA812C1024D, ACH-2610-012):
  *           la quantité comptait TOUTE la ligne d'AF tant que l'AF restait ouvert (une autre
@@ -43,6 +45,8 @@ import {
   ON_ORDER_RECEIPT_COLUMNS,
   listOnOrderLines,
 } from '../../../../lib/utils/onOrder';
+import { loadKits } from '../../../../lib/services/product-kits';
+import { kitKey } from '../../../../lib/utils/kitExpansion';
 
 // OBLIGATOIRE: sans cette directive, Next.js 14 met en cache statique une route
 // GET() sans paramètre et sert à jamais la réponse calculée au déploiement.
@@ -237,6 +241,27 @@ export async function GET(request) {
         }
       });
     }
+
+    // 4. Produits assemblés (kits): un kit réservé sur un BT/BL réserve ses COMPOSANTES
+    //    (le stock sortira sur elles à la signature). Le kit garde sa ligne (information).
+    const reservedCodes = Object.keys(quantities).filter(pid => quantities[pid].reserved !== 0);
+    const kits = await loadKits(supabaseAdmin, reservedCodes);
+    reservedCodes.forEach(pid => {
+      const kit = kits[kitKey(pid)];
+      if (!kit) return;
+      const kitReserved = quantities[pid].reserved;
+      kit.components.forEach(c => {
+        const comp = keyOf(c.component_code);
+        if (!comp) return;
+        ensureQty(comp);
+        quantities[comp].reserved = Math.round((quantities[comp].reserved + kitReserved * c.quantity) * 10000) / 10000;
+        (details[pid] || []).forEach(d => addDetail(comp, {
+          ...d,
+          quantity: Math.round(d.quantity * c.quantity * 10000) / 10000,
+          via_kit: kit.code,
+        }));
+      });
+    });
 
     const payload = { success: true, quantities, details, computed_at: new Date().toISOString() };
     if (debugCode) {

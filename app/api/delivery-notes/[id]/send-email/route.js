@@ -1,9 +1,10 @@
 /**
  * @file app/api/delivery-notes/[id]/send-email/route.js
  * @description API pour envoyer un BL par email (envoi manuel)
- * @version 1.3.2
- * @date 2026-12-14
+ * @version 1.4.0
+ * @date 2026-12-15
  * @changelog
+ *   1.4.0 - Produits assemblés (kits): la ligne d'un kit est remplacée par ses composantes à la sortie de stock (lib/services/product-kits.js)
  *   1.3.2 - Client Supabase créé avec `fetch` sans cache (lib/supabaseFetch.js): Next.js 14 pouvait servir ses lectures depuis le Data Cache figé
  *   1.3.1 - Fusion des items non-inventaire: sortie de stock toujours dans `products` (avant: la table dépendait de is_non_inventory)
  *   1.3.0 - Fix: fallback sur product_code si product_id est NULL (même pattern que BT).
@@ -19,6 +20,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { noStoreFetch } from '../../../../../lib/supabaseFetch';
 import { DeliveryNoteEmailService } from '../../../../../lib/services/email-service.js';
+import { expandMaterialsWithKits } from '../../../../../lib/services/product-kits';
 
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL,
@@ -152,7 +154,10 @@ export async function POST(request, { params }) {
     if (existingBLMovements && existingBLMovements.length > 0) {
       console.log('📦 Inventaire déjà déduit pour BL', deliveryNote.bl_number, '(via signature) - skip');
     } else if (deliveryNote.materials && deliveryNote.materials.length > 0) {
-      for (const material of deliveryNote.materials) {
+      // Produits assemblés (kits): la ligne du kit est remplacée par ses composantes
+      const { lines: stockMaterials } = await expandMaterialsWithKits(supabaseAdmin, deliveryNote.materials);
+
+      for (const material of stockMaterials) {
         // Fallback product_code: voir WorkOrderForm.js:1135-1159 (même pattern côté BL)
         const pid = material.product_id || material.product_code;
         if (!pid || !material.quantity) continue;
@@ -202,7 +207,7 @@ export async function POST(request, { params }) {
               reference_type: 'delivery_note',
               reference_id: null,
               reference_number: deliveryNote.bl_number,
-              notes: `BL ${deliveryNote.bl_number}${isCredit ? ' (CRÉDIT)' : ''} - ${deliveryNote.client?.name || deliveryNote.client_name || 'Client'}`,
+              notes: `BL ${deliveryNote.bl_number}${isCredit ? ' (CRÉDIT)' : ''} - ${deliveryNote.client?.name || deliveryNote.client_name || 'Client'}${material.kit_note || ''}`,
               created_at: new Date().toISOString()
             });
 

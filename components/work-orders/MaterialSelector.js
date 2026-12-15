@@ -8,9 +8,11 @@
  *              - Affichage stock en main + quantité en commande (AF) dans la recherche
  *              - Affichage "En main" (stock) dans le modal d'ajout, le modal d'édition
  *                et la liste des matériaux ajoutés (BT + BL)
- * @version 1.15.0
- * @date 2026-12-11
+ * @version 1.16.0
+ * @date 2026-12-15
  * @changelog
+ *   1.16.0 - Produits assemblés (kits): pastille « Kit » (recherche + cartes), « En main » remplacé par le rappel
+ *            « le stock sort sur ses composantes » (le kit n'a pas de stock); « Stock faible » masqué pour un kit
  *   1.15.0 - Bouton « À ajuster » (balance, sarcelle) à côté du panier sur chaque matériau (BT + BL):
  *            note le produit dans Inventaire → « À Ajuster » pour corriger sa quantité plus tard
  *   1.14.0 - Une quantité à décimale sur un produit vendu à l'unité demande une confirmation (lib/utils/quantity.js); aucune question pour M, Pi, Kg, etc.
@@ -60,6 +62,8 @@ import { supabase } from '../../lib/supabase';
 import AddToOrderButton from '../order-list/AddToOrderButton';
 import AddToAdjustButton from '../adjust-list/AddToAdjustButton';
 import AssociatedItemsButton from '../associations/AssociatedItemsButton';
+import KitBadge from '../inventory/KitBadge';
+import { KIT_STOCK_HINT } from '../../lib/constants/productKit';
 import { matchesNormalized } from '../../lib/utils/productSearch';
 import { materialCodeKey, findDuplicateMaterials } from '../../lib/utils/duplicateMaterials';
 import { DuplicateLineBadge, DUPLICATE_ROW_CLASS } from './DuplicateMaterialsFlag';
@@ -760,6 +764,7 @@ const deleteMaterialFromModal = () => {
                       <span className="bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-300 px-2 py-0.5 rounded text-xs font-mono font-semibold">
                         {material.product?.product_id || 'N/A'}
                       </span>
+                      <KitBadge product={material.product} />
                       <DuplicateLineBadge count={duplicateCounts.get(materialCodeKey(material))} />
                       {material.showPrice && (
                         <span className="text-green-600 dark:text-green-400 text-xs font-semibold">
@@ -779,6 +784,9 @@ const deleteMaterialFromModal = () => {
 
                   {/* Quantité en main (stock) */}
                   {(() => {
+                    if (material.product?.is_kit) {
+                      return <p className="text-xs mt-1 font-medium text-cyan-700 dark:text-cyan-300">🧩 {KIT_STOCK_HINT}</p>;
+                    }
                     const stock = getMaterialStock(material);
                     if (stock == null) return null;
                     return (
@@ -956,12 +964,13 @@ const deleteMaterialFromModal = () => {
                             <span className="bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-300 px-2 py-1 rounded text-xs font-mono">
                               {product.product_id}
                             </span>
+                            <KitBadge product={product} />
                             {product.product_group && (
                               <span className="bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-400 px-2 py-1 rounded text-xs">
                                 {product.product_group}
                               </span>
                             )}
-                            {product.stock_qty < 10 && (
+                            {product.stock_qty < 10 && !product.is_kit && (
                               <span className="bg-red-100 dark:bg-red-900/40 text-red-800 dark:text-red-200 px-2 py-1 rounded text-xs">
                                 Stock faible
                               </span>
@@ -974,7 +983,9 @@ const deleteMaterialFromModal = () => {
                           
                           <div className="flex gap-4 text-xs text-gray-600 dark:text-gray-400">
                             {product.unit && <span>Unité: {product.unit}</span>}
-                            <span>Stock: {product.stock_qty || 0}</span>
+                            {product.is_kit
+                              ? <span className="text-cyan-700 dark:text-cyan-300">{KIT_STOCK_HINT}</span>
+                              : <span>Stock: {product.stock_qty || 0}</span>}
                             {(onOrderMap[product.product_id] > 0) && (
                               <span className="text-blue-600 dark:text-blue-400 font-medium">
                                 En commande: +{onOrderMap[product.product_id]}
@@ -1049,6 +1060,9 @@ const deleteMaterialFromModal = () => {
                       {material.product?.description}
                     </p>
                     {(() => {
+                      if (material.product?.is_kit) {
+                        return <p className="text-xs mt-1 font-medium text-cyan-700 dark:text-cyan-300">🧩 {KIT_STOCK_HINT}</p>;
+                      }
                       const stock = getMaterialStock(material);
                       if (stock == null) return null;
                       return (
@@ -1226,7 +1240,10 @@ const deleteMaterialFromModal = () => {
                 <p className="text-xs text-gray-600 dark:text-gray-400 mt-1">
                   Unité: {pendingProduct.unit || 'pcs'}
                 </p>
-                {pendingProduct && (
+                {pendingProduct?.is_kit && (
+                  <p className="text-xs mt-1 font-medium text-cyan-700 dark:text-cyan-300">🧩 {KIT_STOCK_HINT}</p>
+                )}
+                {pendingProduct && !pendingProduct.is_kit && (
                   <p className={`text-xs mt-1 font-medium ${
                     (pendingProduct.stock_qty || 0) <= 0
                       ? 'text-red-600 dark:text-red-400'

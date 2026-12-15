@@ -11,11 +11,12 @@
  *                (traçabilité): si un doublon du même code reste, ils y demeurent rattachés
  *              - Les liens « As » ne sont retirés que si plus aucune fiche ne porte ce code
  *              - supabaseAdmin (bypass RLS: work_order_materials est illisible côté client)
- * @version 1.1.2
- * @date 2026-12-14
+ * @version 1.2.0
+ * @date 2026-12-15
  * @changelog
  *   1.1.2 - `export const revalidate = 0` (avec force-dynamic): sans lui, Next.js 14 mettait en cache pour toujours les lectures Supabase d'une route GET seule
  *   1.1.1 - Une seule table (`products`): fiche identifiée par son code
+ *   1.2.0 - Retire aussi les composantes de kit (product_kit_components) quand plus aucune fiche ne porte le code
  *   1.1.0 - Retire aussi la fiche « Panneau virtuel » (panel_specs + photos) quand plus aucune fiche
  *           produit ne porte le code
  *   1.0.0 - Version initiale
@@ -206,6 +207,21 @@ export async function POST(request) {
           else associationsRemoved += (data || []).length;
         } catch (e) {
           console.error(`Nettoyage product_associations.${col} (exception):`, e);
+        }
+      }
+    }
+
+    // Plus aucune fiche avec ce code → les composantes de kit (comme kit OU comme composante) pointeraient dans le vide
+    if (twins.length === 0) {
+      for (const col of ['kit_code', 'component_code']) {
+        try {
+          const { error } = await supabaseAdmin
+            .from('product_kit_components')
+            .delete()
+            .eq(col, target.product_id);
+          if (error) console.error(`Nettoyage product_kit_components.${col}:`, error.message);
+        } catch (e) {
+          console.error(`Nettoyage product_kit_components.${col} (exception):`, e);
         }
       }
     }

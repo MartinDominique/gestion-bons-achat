@@ -6,9 +6,10 @@
  *              - Envoi email automatique
  *              - Déduction inventaire + mouvement d'inventaire
  *              - Ajout PDF au BA lié
- * @version 1.4.2
- * @date 2026-12-14
+ * @version 1.5.0
+ * @date 2026-12-15
  * @changelog
+ *   1.5.0 - Produits assemblés (kits): la ligne d'un kit est remplacée par ses composantes à la sortie de stock (lib/services/product-kits.js); le kit lui-même n'a pas de stock
  *   1.4.2 - Client Supabase créé avec `fetch` sans cache (lib/supabaseFetch.js): Next.js 14 pouvait servir ses lectures depuis le Data Cache figé
  *   1.4.1 - Fusion des items non-inventaire: sortie de stock toujours dans `products` (avant: la table dépendait de is_non_inventory)
  *   1.4.0 - Fix: fallback sur product_code si product_id est NULL. WorkOrderForm normalise
@@ -27,6 +28,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { noStoreFetch } from '../../../../../lib/supabaseFetch';
 import { WorkOrderEmailService, WorkOrderPDFService } from '../../../../../lib/services/email-service.js';
+import { expandMaterialsWithKits } from '../../../../../lib/services/product-kits';
 
 // Client Supabase avec clés service
 const supabaseAdmin = createClient(
@@ -205,7 +207,11 @@ export async function POST(request, { params }) {
       } else {
         console.log('📦 Traitement inventaire pour', workOrder.materials.length, 'matériaux');
 
-        for (const material of workOrder.materials) {
+        // Produits assemblés (kits): la ligne du kit est remplacée par ses composantes
+        // (qté kit × qté par kit); le kit lui-même n'a pas de stock.
+        const { lines: stockMaterials } = await expandMaterialsWithKits(supabaseAdmin, workOrder.materials);
+
+        for (const material of stockMaterials) {
           // Fallback product_code: WorkOrderForm normalise product_id à NULL
           // pour les codes non-UUID/non-number (voir WorkOrderForm.js:1135-1159)
           const pid = material.product_id || material.product_code;
@@ -258,7 +264,7 @@ export async function POST(request, { params }) {
                 reference_type: 'work_order',
                 reference_id: null,
                 reference_number: workOrder.bt_number,
-                notes: `BT ${workOrder.bt_number}${isCredit ? ' (CRÉDIT)' : ''} - ${workOrder.client?.company || workOrder.client?.name || 'Client'}`,
+                notes: `BT ${workOrder.bt_number}${isCredit ? ' (CRÉDIT)' : ''} - ${workOrder.client?.company || workOrder.client?.name || 'Client'}${material.kit_note || ''}`,
                 created_at: new Date().toISOString()
               });
 

@@ -7,10 +7,11 @@
  *              orphelinerait l'historique. Cet endpoint met donc à jour en cascade
  *              toutes les références connues, via supabaseAdmin (bypass RLS —
  *              notamment work_order_materials qui bloque les lectures/écritures client).
- * @version 1.3.1
- * @date 2026-11-28
+ * @version 1.4.0
+ * @date 2026-12-15
  * @changelog
  *   1.3.1 - Une seule table (`products`); le code actuel n'est plus « trimé » (permet de corriger un code avec une espace en trop)
+ *   1.4.0 - Cascade aussi sur product_kit_components (kit_code + component_code) — produits assemblés
  *   1.3.0 - Cascade aussi sur panel_layouts (pièces des dispositions + boîtier retenu)
  *   1.2.0 - Cascade aussi sur panel_specs.product_code (fiche « Panneau virtuel »)
  *   1.1.0 - Cascade aussi sur product_associations (parent_code + child_code) — items associés
@@ -119,6 +120,19 @@ export async function POST(request) {
         if (error) console.error(`Cascade product_associations.${col}:`, error.message);
       } catch (e) {
         console.error(`Cascade product_associations.${col} (exception):`, e);
+      }
+    }
+
+    // product_kit_components: kit_code ET component_code (produits assemblés, référence texte)
+    for (const col of ['kit_code', 'component_code']) {
+      try {
+        const { error } = await supabaseAdmin
+          .from('product_kit_components')
+          .update({ [col]: newCode })
+          .eq(col, oldCode);
+        if (error) console.error(`Cascade product_kit_components.${col}:`, error.message);
+      } catch (e) {
+        console.error(`Cascade product_kit_components.${col} (exception):`, e);
       }
     }
 
