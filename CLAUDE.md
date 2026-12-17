@@ -848,6 +848,8 @@ is_kit,                     -- « Produit assemblé (kit) »: ses composantes (p
 legacy_non_inventory_id,    -- id de l'ancienne fiche non_inventory_items (NULL = produit d'origine)
 cost_price_1st, cost_price_2nd, cost_price_3rd,
 selling_price_1st, selling_price_2nd, selling_price_3rd,
+price_updated_at, price_updated_at_1st/2nd/3rd,   -- date du dernier changement de prix (coûtant OU vendant) + historique
+cost_price_updated_at,      -- date du dernier changement du COÛTANT seul (badge « 26/12 ▲ » Soumission / Facture)
 supplier, product_group,
 purchase_currency,          -- devise d'ACHAT: 'CAD' (défaut) ou 'USD'
 cost_price_usd,             -- coûtant tel que facturé par le fournisseur en USD
@@ -1622,6 +1624,28 @@ CRON_SECRET                   # Auth pour cron jobs
       le crédit d'un kit (quantité négative) ou la correction de facture
     - Migration `20261215_create_product_kits.sql` **appliquée** (2026-12-15), PR #227 fusionnée. **Reste:** cocher la case
       sur un produit et saisir ses composantes; test réel sur la tablette
+
+57. ~~**Date de mise à jour du coûtant + flèche (Soumission, Facture)**~~ - ✅ COMPLÉTÉ (2026-12-17)
+    - Besoin (Martin): voir, pour chaque item d'une soumission et d'une facture, la date de la dernière mise à jour
+      du coûtant de la fiche (format `AA/MM`: 26/12 = décembre 2026) + ▲ rouge si le coûtant a monté, ▼ verte s'il a
+      baissé. Interne seulement: jamais sur un PDF, une impression ni un courriel client
+    - `supabase/migrations/20261217_add_cost_price_updated_at.sql` — `products.cost_price_updated_at` (date propre
+      au coûtant; `price_updated_at` bouge aussi quand seul le vendant change) + remplissage initial approximatif
+      (`price_updated_at` là où `cost_price` ≠ `cost_price_1st`)
+    - `lib/utils/priceShift.js` v1.3.0 — écrit `cost_price_updated_at` dès que le coûtant change (toutes les
+      écritures de prix passent par là: Inventaire, réceptions AF/directe, Soumission, AF, « Stock / prix » BT/BL)
+    - `lib/utils/costDate.js` + `costDate.test.js` (8 tests) — `formatCostDate()` AA/MM fuseau Québec,
+      `costTrend()` (coûtant vs `cost_price_1st`), `costTrendTitle()` (infobulle)
+    - `components/inventory/CostUpdateBadge.js` (nouveau) — badge partagé « 26/12 ▲ », rien si ni date ni historique
+    - `SoumissionsManager.js` v2.11.0 — colonne **« Màj coût »** entre Prix Coût et Total Vente (desktop) + ligne
+      « Coût: … » dans les cartes cellulaire; fiches vivantes relues en une requête groupée (`loadCostMeta`, cache par
+      code, rafraîchi après une écriture de prix depuis « Modifier l'article »). Les PDF (complet + client) sont intacts
+    - `InvoiceEditor.js` v2.20.0 — « Coût màj: 26/12 ▲ » à la suite de « Coûtant · En main · Marge » (lignes matériaux
+      + détail du forfait, desktop et cellulaire)
+    - **Règle:** la date et la flèche viennent toujours de la FICHE (`products`), jamais de la ligne du document
+      (coûtant figé). Un changement de vendant seul ne change pas `cost_price_updated_at`
+    - Migration `20261217_add_cost_price_updated_at.sql` **appliquée** (2026-12-17): 184 fiches datées au départ,
+      214 avec une flèche. Les autres se datent au prochain changement de coûtant
 
 ### À faire (priorité utilisateur)
 6. **Statut soumissions** - Import partiel + changement auto "Acceptée" + ref croisée BA

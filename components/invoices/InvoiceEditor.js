@@ -37,9 +37,13 @@
  *                ajuste l'inventaire selon les quantités de la fiche et marque le BT/BL
  *                « Varia » (invoice_id = -2). « Imprimer » et « Sauvegarder & Envoyer » restent
  *                affichés mais répondent « NE FONCTIONNE PAS ».
- * @version 2.19.0
- * @date 2026-12-15
+ * @version 2.20.0
+ * @date 2026-12-17
  * @changelog
+ *   2.20.0 - Badge interne « Coût màj: 26/12 ▲ » à la suite de « Coûtant · En main · Marge » (lignes matériaux
+ *            + détail du forfait, desktop et cellulaire): date AA/MM de la dernière mise à jour du coûtant de
+ *            la fiche + flèche rouge (monté) / verte (baissé). Jamais sur la facture client
+ *            (components/inventory/CostUpdateBadge.js)
  *   2.19.0 - Produits assemblés (kits): « En main: kit » sur les lignes matériau d'un kit (son stock sort sur ses
  *            composantes à la sauvegarde, via sync-inventory). La facture client ne montre toujours que le kit
  *   2.18.1 - Fusion des items non-inventaire dans `products` (un seul type de produit): ne lit plus que la table `products`
@@ -119,6 +123,7 @@
 
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { X, Plus, Trash2, Save, Send, DollarSign, FileText, AlertCircle, AlertTriangle, Lock, Package, History, Edit, ArrowDownCircle, ArrowUpCircle, Printer, Mail, ShoppingCart, EyeOff, RefreshCw, Calculator } from 'lucide-react';
+import CostUpdateBadge from '../inventory/CostUpdateBadge';
 import { supabase } from '../../lib/supabase';
 import { buildPriceShiftUpdates } from '../../lib/utils/priceShift';
 import { PAYMENT_TERMS, DEFAULT_PAYMENT_TERMS, resolvePaymentTerms } from '../../lib/constants/paymentTerms';
@@ -629,7 +634,7 @@ export default function InvoiceEditor({ source, invoice, settings, onClose }) {
       try {
         const { data: products } = await supabase
           .from('products')
-          .select('product_id, description, cost_price, selling_price, stock_qty, supplier, is_kit, cost_price_1st, selling_price_1st, cost_price_2nd, selling_price_2nd, cost_price_3rd, selling_price_3rd')
+          .select('product_id, description, cost_price, selling_price, stock_qty, supplier, is_kit, cost_price_1st, selling_price_1st, cost_price_2nd, selling_price_2nd, cost_price_3rd, selling_price_3rd, cost_price_updated_at')
           .in('product_id', allIds);
 
         const map = {};
@@ -1719,6 +1724,7 @@ export default function InvoiceEditor({ source, invoice, settings, onClose }) {
                           {lowMargin && <AlertTriangle className="w-3 h-3" />}
                           {getMarginPercentage(productInfo.cost_price, line.unit_price)}
                         </span>
+                        <CostUpdateBadge product={productInfo} label="Coût màj:" />
                       </div>
                     )}
                   </div>
@@ -1830,6 +1836,7 @@ export default function InvoiceEditor({ source, invoice, settings, onClose }) {
                             Marge: {getMarginPercentage(productInfo.cost_price, line.unit_price)}
                             {lowMargin && marginSuffix(line.unit_price)}
                           </span>
+                          <CostUpdateBadge product={productInfo} label="Coût màj:" />
                           {productInfo.supplier && (
                             <span>Fourn.: <span className="font-medium text-gray-700 dark:text-gray-300">{productInfo.supplier}</span></span>
                           )}
@@ -2024,6 +2031,7 @@ export default function InvoiceEditor({ source, invoice, settings, onClose }) {
                               {lowMargin && <AlertTriangle className="w-3 h-3" />}
                               Marge: {getMarginPercentage(cost, line.unit_price)}
                             </span>
+                            {productInfo && <CostUpdateBadge product={productInfo} label="Coût màj:" />}
                           </div>
                         )}
                       </div>
@@ -2104,6 +2112,7 @@ export default function InvoiceEditor({ source, invoice, settings, onClose }) {
                                 Marge: {getMarginPercentage(cost, line.unit_price)}
                                 {lowMargin && marginSuffix(line.unit_price)}
                               </span>
+                              {productInfo && <CostUpdateBadge product={productInfo} label="Coût màj:" />}
                               {productInfo?.supplier && <span>Fourn.: <span className="font-medium text-gray-700 dark:text-gray-300">{productInfo.supplier}</span></span>}
                             </div>
                           </div>

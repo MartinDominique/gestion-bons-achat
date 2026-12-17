@@ -3498,6 +3498,36 @@ voie tous les items installés. »
 **Non couvert (v1):** tableau compact B/O d'un BL (items importés d'un BA) sans pastille « Kit »; « À Commander »
 et BCC traitent un kit comme un produit ordinaire; pas d'« assemblage » préalable (le stock ne sort qu'à la vente).
 
+## Soumission / Facture — Date de mise à jour du coûtant + flèche ✅ COMPLETE (2026-12-17)
+
+**Demande (Martin, 2026-12-17):** voir la date de mise à jour du coûtant de chaque item dans la Soumission et la
+Facture, avec une petite flèche vers le haut si le prix a monté, vers le bas s'il a baissé. Format `26/12` =
+décembre 2026. Visible pour Martin seulement, jamais pour le client.
+
+**Décision (option A):** nouvelle colonne `products.cost_price_updated_at`, propre au coûtant.
+`price_updated_at` existait déjà mais bouge aussi quand seul le vendant change: la date aurait été fausse.
+
+**Implementation completee (2026-12-17):**
+- [x] `supabase/migrations/20261217_add_cost_price_updated_at.sql` — colonne + remplissage initial approximatif
+      (`price_updated_at` copié là où `cost_price` ≠ `cost_price_1st`)
+- [x] `lib/utils/priceShift.js` v1.3.0 — `cost_price_updated_at = now` dès que le coûtant change
+- [x] `lib/utils/costDate.js` + `costDate.test.js` — `formatCostDate()` (AA/MM, America/Toronto), `costTrend()`
+      (coûtant actuel vs `cost_price_1st`: 'up' / 'down' / null), `costTrendTitle()` (infobulle
+      « Coûtant 12,26 $ · avant: 11,80 $ · mis à jour le 26 nov. 2026 »)
+- [x] `components/inventory/CostUpdateBadge.js` — badge « 26/12 ▲ » (▲ rouge = coûtant monté, ▼ verte = baissé);
+      rien si la fiche n'a ni date ni historique
+- [x] `components/SoumissionsManager.js` v2.11.0 — colonne « Màj coût » entre « Prix Coût » et « Total Vente »;
+      cartes cellulaire: « Coût: 12,26 $ · 26/12 ▲ ». Fiches vivantes chargées en une requête groupée
+      (`loadCostMeta`), cache par code, rechargé après une écriture de prix depuis « Modifier l'article ».
+      Repli sans la colonne si la migration manque (flèche seule)
+- [x] `components/invoices/InvoiceEditor.js` v2.20.0 — « Coût màj: 26/12 ▲ » après « Coûtant · En main · Marge »
+      (lignes matériaux + détail du forfait, desktop + cellulaire); colonne ajoutée à la requête produits
+- [x] PDF / impression / courriel: aucun changement (Soumission version complète et client, facture)
+
+**Règle:** la date et la flèche viennent de la FICHE (`products`), jamais du coûtant figé de la ligne.
+
+**Migration appliquée** sur Supabase le 2026-12-17 (184 fiches datées, 214 avec tendance).
+
 ---
 
-*Document genere le 2026-02-05, mis a jour le 2026-12-15 par Claude AI*
+*Document genere le 2026-02-05, mis a jour le 2026-12-17 par Claude AI*
