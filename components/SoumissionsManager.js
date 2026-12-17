@@ -6,9 +6,13 @@
  *              - Recherche produits (tolérante aux tirets/accents), calcul taxes QC, gestion fichiers
  *              - Modal « Modifier l'article »: calculateur de marge, ajustement du stock
  *                et répercussion des prix dans la fiche inventaire
- * @version 2.10.0
- * @date 2026-12-11
+ * @version 2.11.0
+ * @date 2026-12-17
  * @changelog
+ *   2.11.0 - Colonne « Màj coût » (tableau desktop, entre Prix Coût et Total Vente) + ligne dans les cartes
+ *            cellulaire: date AA/MM de la dernière mise à jour du coûtant de la FICHE + flèche ▲ rouge /
+ *            ▼ verte (coûtant monté / baissé). Fiches relues en une requête groupée; écran seulement,
+ *            jamais sur le PDF ni la version client (components/inventory/CostUpdateBadge.js)
  *   2.10.0 - Bouton « À ajuster » (balance) à côté du panier sur chaque article (tableau desktop + cartes mobile):
  *            note le produit dans Inventaire → « À Ajuster »
  *   2.9.1 - Modal « Modifier l'article »: « En commande » = commandé − déjà reçu par AF (lib/utils/onOrder.js)
@@ -52,7 +56,7 @@
  *   1.1.0 - Ajout header répété sur pages 2+ pour PDF multi-pages (table wrapper)
  *   1.0.0 - Version initiale
  */
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { supabase } from '../lib/supabase';
 import { MoreVertical, Eye, Edit, Trash2, FileText, Download, Search, Plus, Upload, X, ChevronDown, MessageSquare, DollarSign, Calculator, Printer } from 'lucide-react';
 import { jsPDF } from 'jspdf';
@@ -70,6 +74,7 @@ import { loadOnOrderMap } from '../lib/utils/onOrder';
 import AssociatedItemsButton from './associations/AssociatedItemsButton';
 import { searchWithFallback } from '../lib/utils/productSearch';
 import { buildPriceShiftUpdates } from '../lib/utils/priceShift';
+import CostUpdateBadge from './inventory/CostUpdateBadge';
 import { submissionConditions } from '../lib/constants/paymentTerms';
 import CostPriceField, { useExchangeRate, UsdBadge } from './currency/CostPriceField';
 import { CURRENCY_CAD, CURRENCY_USD, safeCurrencyUpdates, formatRate } from '../lib/utils/currency';
@@ -320,7 +325,42 @@ export default function SoumissionsManager() {
   const [syncPricesToInventory, setSyncPricesToInventory] = useState(true);
   const [savingEditItem, setSavingEditItem] = useState(false);
   const [editItemError, setEditItemError] = useState('');
+  // Fiches VIVANTES des produits sélectionnés (coûtant, coûtant précédent, date de màj du coûtant)
+  // pour le badge « Màj coût » — les items de la soumission sont un JSON figé
+  const [costMetaMap, setCostMetaMap] = useState({});
+  const costMetaMapRef = useRef({});
 
+
+  /**
+   * Charge (ou recharge avec force) la fiche vivante des codes donnés pour le badge « Màj coût ».
+   * Une seule requête groupée; repli sans la colonne cost_price_updated_at si la migration
+   * 20261217 n'est pas passée (le badge affiche alors seulement la flèche).
+   */
+  const loadCostMeta = async (codes, { force = false } = {}) => {
+    const wanted = [...new Set((codes || []).filter(Boolean).map(String))]
+      .filter((code) => force || !(code in costMetaMapRef.current));
+    if (wanted.length === 0) return;
+    // Réserver les codes tout de suite (évite les doubles chargements)
+    wanted.forEach((code) => { if (!(code in costMetaMapRef.current)) costMetaMapRef.current[code] = null; });
+    const cols = 'product_id, cost_price, cost_price_1st, cost_price_updated_at';
+    let { data, error } = await supabase.from('products').select(cols).in('product_id', wanted);
+    if (error && /cost_price_updated_at/i.test(error.message || '')) {
+      ({ data, error } = await supabase.from('products').select('product_id, cost_price, cost_price_1st').in('product_id', wanted));
+    }
+    if (error) {
+      console.error('Màj coût: lecture des fiches impossible:', error.message);
+      return;
+    }
+    const next = { ...costMetaMapRef.current };
+    (data || []).forEach((p) => { next[p.product_id] = p; });
+    costMetaMapRef.current = next;
+    setCostMetaMap(next);
+  };
+
+  useEffect(() => {
+    loadCostMeta(selectedItems.map((item) => item.product_id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedItems.map((item) => item.product_id).join('|')]);
 
   // Debounce pour la recherche produits
   // Fermer le dropdown statut au clic extérieur
@@ -966,6 +1006,10 @@ export default function SoumissionsManager() {
 
     if (error) {
       return { ok: false, error: error.message, changes: [], stock: null };
+    }
+    if (data && data.length > 0 && updates.cost_price !== undefined) {
+      // Le coûtant de la fiche vient de changer: rafraîchir le badge « Màj coût »
+      loadCostMeta([productId], { force: true });
     }
     if (!data || data.length === 0) {
       return {
@@ -2954,6 +2998,7 @@ const cleanupFilesForSubmission = async (files) => {
                             <th className="text-center p-2 font-semibold">Qté</th>
                             <th className="text-right p-2 font-semibold text-green-700">💰 Prix Vente</th>
                             <th className="text-right p-2 font-semibold text-orange-700">🏷️ Prix Coût</th>
+                            <th className="text-center p-2 font-semibold" title="Date (AA/MM) de la dernière mise à jour du coûtant dans la fiche inventaire · ▲ monté / ▼ baissé">Màj coût</th>
                             <th className="text-right p-2 font-semibold">Total Vente</th>
                             <th className="text-right p-2 font-semibold">Total Coût</th>
                             <th className="text-center p-2 font-semibold">💬</th>
@@ -2991,6 +3036,9 @@ const cleanupFilesForSubmission = async (files) => {
                                 </td>
                                 <td className="p-2 text-right font-mono text-orange-700 dark:text-orange-400">
                                   {formatCurrency(item.cost_price)}
+                                </td>
+                                <td className="p-2 text-center">
+                                  <CostUpdateBadge product={costMetaMap[item.product_id]} />
                                 </td>
                                 <td className="p-2 text-right font-medium text-green-700">
                                   {formatCurrency(item.selling_price * item.quantity)}
@@ -3094,6 +3142,10 @@ const cleanupFilesForSubmission = async (files) => {
                               </div>
                               <div className="text-xs text-gray-500">
                                 Qté: {item.quantity} × {formatCurrency(item.selling_price)}
+                              </div>
+                              <div className="text-xs text-orange-700 dark:text-orange-400 flex items-center justify-end gap-2">
+                                <span>Coût: {formatCurrency(item.cost_price)}</span>
+                                <CostUpdateBadge product={costMetaMap[item.product_id]} />
                               </div>
                             </div>
                           </div>
