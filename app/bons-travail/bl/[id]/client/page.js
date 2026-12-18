@@ -1,9 +1,10 @@
 /**
  * @file app/bons-travail/bl/[id]/client/page.js
  * @description Page de signature client pour un BL (accès public)
- * @version 1.2.1
- * @date 2026-10-09
+ * @version 1.3.0
+ * @date 2026-12-18
  * @changelog
+ *   1.3.0 - Sécurité: jeton `?k=` du lien transmis à /api/delivery-notes/[id]/public
  *   1.2.1 - Mode sombre: messages Chargement / non trouvé
  *   1.2.0 - Fix: fetch avec cache: 'no-store' pour toujours charger les
  *           données à jour (quantités, emails) lors de re-présentation
@@ -33,7 +34,10 @@ export default function ClientViewBLPage() {
       setLoading(true);
       setError(null);
 
-      const response = await fetch(`/api/delivery-notes/${params.id}/public`, {
+      // Jeton du lien de signature (?k=): exigé par la route publique depuis l'audit sécurité
+      const k = new URLSearchParams(window.location.search).get('k');
+      const tokenParam = k ? `&k=${encodeURIComponent(k)}` : '';
+      const response = await fetch(`/api/delivery-notes/${params.id}/public?t=${Date.now()}${tokenParam}`, {
         cache: 'no-store'
       });
 

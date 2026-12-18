@@ -1,9 +1,10 @@
 /**
  * @file app/api/admin/restore/route.ts
  * @description Restauration de la base depuis un fichier de backup (admin).
- * @version 1.0.1
- * @date 2026-12-14
+ * @version 1.1.0
+ * @date 2026-12-18
  * @changelog
+ *   1.1.0 - Sécurité: 401 sans session Supabase ni secret cron (la route était ouverte: n'importe qui pouvait écraser la base)
  *   1.0.1 - Client Supabase créé avec `fetch` sans cache (lib/supabaseFetch.js): Next.js 14 pouvait servir ses lectures depuis le Data Cache figé
  *   1.0.0 - Version initiale (sans en-tête)
  */
@@ -12,11 +13,15 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { noStoreFetch } from '../../../../lib/supabaseFetch';
 import { Resend } from 'resend';
+import { getRequestUser, hasCronSecret, unauthorized } from '../../../../lib/auth/server';
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 
 export async function POST(request: Request) {
   try {
+    // Sécurité: restauration réservée à un utilisateur connecté (ou au secret cron)
+    if (!hasCronSecret(request) && !(await getRequestUser())) return unauthorized();
+
     const { backupData, selectedTables } = await request.json();
 
     const supabase = createClient(

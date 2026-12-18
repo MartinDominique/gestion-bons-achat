@@ -5,9 +5,10 @@
  *              - Intégration TimeTracker (suivi temps) et MaterialSelector (matériaux)
  *              - Import depuis soumissions et achats fournisseurs
  *              - Gestion emails et workflow signature client
- * @version 1.7.0
- * @date 2026-11-28
+ * @version 1.8.0
+ * @date 2026-12-18
  * @changelog
+ *   1.8.0 - Sécurité: le lien de signature client porte le jeton `?k=public_token` du BT (l'id seul ne donne plus accès)
  *   1.7.0 - Un seul type de produit: cache produits lu dans `products` seulement, paginé par 1000 (tous les produits, plus de plafond)
  *   1.6.0 - Avis « produit en double » au haut de la section « Matériaux et Produits »: bandeau rose listant les produits présents sur plus d'une ligne (code, nombre de lignes, quantité totale). Signalement seulement, rien n'est bloqué ni fusionné.
  *   1.5.0 - Bloque la présentation client (« Présenter au client ») tant qu'une session de temps est en cours. Évite qu'une session soit envoyée au client sans total (0h). L'utilisateur doit d'abord appuyer sur « Terminer » (et vérifier les cases Retour/Transport).
@@ -1217,7 +1218,9 @@ const getFilteredSupplierPurchases = () => {
           setCurrentWorkOrderId(workOrderId);  // <-- AJOUTE CETTE LIGNE
           setFormData(prev => ({ ...prev, status: 'ready_for_signature' }));  // <-- ET CETTE LIGNE
           console.log('🚀 OUVERTURE fenêtre client, ID:', workOrderId);
-          window.open(`/bons-travail/${workOrderId}/client`, '_blank');
+          const publicToken = savedWorkOrder.public_token || workOrder?.public_token;
+          const tokenParam = publicToken ? `?k=${encodeURIComponent(publicToken)}` : '';
+          window.open(`/bons-travail/${workOrderId}/client${tokenParam}`, '_blank');
         }
       }
     } catch (error) {

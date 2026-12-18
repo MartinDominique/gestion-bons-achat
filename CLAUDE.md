@@ -112,32 +112,63 @@ Cette règle assure la traçabilité des modifications et permet de savoir rapid
 - **Locale:** fr-CA
 - **Fonction existante:** `formatQuebecDateTime()` dans email-service.js
 
-### Supabase - Row Level Security (RLS)
+### Supabase - Row Level Security (RLS) — modèle « connecté = tout, non connecté = rien »
 
-Chaque nouvelle table DOIT avoir:
+L'app est mono-entreprise: Martin et l'adjointe voient les MÊMES données. Le modèle (audit sécurité
+2026-12-18, migration `20261218b_rls_authenticated_only.sql`) est donc:
 
 ```sql
 -- 1. Activer RLS
-ALTER TABLE nom_table ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.nom_table ENABLE ROW LEVEL SECURITY;
 
--- 2. Policy SELECT (lecture)
-CREATE POLICY "Users can view own data" ON nom_table
-  FOR SELECT USING (auth.uid() = user_id);
+-- 2. UNE policy, réservée au rôle authenticated (JAMAIS sans rôle: « PUBLIC » inclut anon)
+CREATE POLICY authenticated_all_access ON public.nom_table
+  FOR ALL TO authenticated USING (true) WITH CHECK (true);
 
--- 3. Policy INSERT (création)
-CREATE POLICY "Users can insert own data" ON nom_table
-  FOR INSERT WITH CHECK (auth.uid() = user_id);
-
--- 4. Policy UPDATE (modification)
-CREATE POLICY "Users can update own data" ON nom_table
-  FOR UPDATE USING (auth.uid() = user_id);
-
--- 5. Policy DELETE (suppression)
-CREATE POLICY "Users can delete own data" ON nom_table
-  FOR DELETE USING (auth.uid() = user_id);
+-- 3. Le rôle anon n'a AUCUN droit sur le schéma public (révoqué + privilèges par défaut)
+REVOKE ALL ON public.nom_table FROM anon;
 ```
 
-**Note:** Pour les tables partagées (ex: products), adapter les policies selon le besoin.
+**Règles:**
+- Ne jamais écrire une policy sans `TO authenticated` (une policy sans rôle s'applique à `anon`, c.-à-d. à
+  n'importe qui possédant l'URL Supabase + la clé anon, toutes deux visibles dans le navigateur).
+- Ne pas utiliser `auth.uid() = user_id` par défaut: ça cacherait les BT de Martin à l'adjointe. Les
+  permissions par utilisateur viendront avec le multi-utilisateurs (roadmap item 8).
+- Les pages publiques (signature client) ne touchent JAMAIS la base avec la clé anon: elles passent par
+  les routes API (service_role) protégées par jeton (voir ci-dessous).
+- Vérification après une migration: `SELECT table_name FROM information_schema.role_table_grants WHERE
+  table_schema='public' AND grantee='anon'` doit être vide.
+
+### Sécurité — authentification des routes API et des pages (OBLIGATOIRE)
+
+**Refus par défaut** (`middleware.js` v2.0.0, audit 2026-12-18): toute route `/api/*` répond **401** sans
+session Supabase valide (vérifiée par `getUser()`), et toute page sans session redirige vers `/login`.
+Exceptions, toutes dans `lib/auth/publicApiRoutes.js` (liste UNIQUE):
+- `Authorization: Bearer <CRON_SECRET>`: Vercel Cron (`send-daily-report`, `send-weekly-report`, envoyé
+  automatiquement par Vercel), workflow GitHub du backup, routes admin;
+- `/api/health` (voyant BD);
+- pages de signature client `/bons-travail/[id]/client` et `/bons-travail/bl/[id]/client` + leurs routes
+  `[id]/public`, `[id]/complete-signature`, `[id]/send-email`: **jeton obligatoire** `?k=<public_token>`
+  (colonnes `work_orders.public_token` / `delivery_notes.public_token`, UUID aléatoire, migration
+  `20261218c_add_public_token.sql`). Ces routes appellent `authorizeDocumentAccess()` de
+  `lib/auth/server.js` (jeton → session → secret cron). L'id entier seul ne donne plus rien.
+
+**Règles:**
+- Une nouvelle route API n'a RIEN à faire pour être protégée. Une route qui doit être publique s'ajoute à
+  `lib/auth/publicApiRoutes.js` ET vérifie elle-même un jeton (jamais « ouverte » tout court).
+- Une route sensible (restauration, suppression en lot) ajoute un 2e verrou: `getRequestUser()` /
+  `hasCronSecret()` de `lib/auth/server.js` (voir `app/api/admin/restore/route.ts`).
+- `lib/supabaseAdmin.js` (service_role) ne s'importe QUE dans `app/api/**` et `lib/services/**` (serveur).
+  Jamais dans `components/`. Aucun secret dans une variable `NEXT_PUBLIC_*`.
+- Les liens de signature se construisent avec le jeton: `/bons-travail/${id}/client?k=${public_token}`
+  (`WorkOrderForm.js`, `DeliveryNoteForm.js`); `lib/services/client-signature.js` le relaie aux routes.
+- Pas d'inscription depuis l'app (`app/login/page.js` v2.0.0): un compte se crée dans le Dashboard Supabase
+  (Authentication → Users → Add user). « Allow new users to sign up » doit rester désactivé côté Supabase.
+- Buckets Storage privés + URL signées (`createSignedUrl`), jamais `getPublicUrl` sur des documents clients.
+- Fonctions SQL: toujours `SET search_path = ''` et références qualifiées `public.xxx`
+  (migration `20261218_fix_function_search_path.sql`).
+- Secrets marqués « Sensitive » dans Vercel: `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`, `CRON_SECRET`.
+- Rapport complet et état des lieux: `docs/SECURITE_AUDIT_2026-12-18.md`.
 
 ### Backup base de données (OBLIGATOIRE)
 
@@ -465,16 +496,16 @@ const total = subtotal + tps + tvq;
 /api/notes/[id]                        → GET/PUT (édition + toggle complété)/DELETE note
 /api/notes/projects                    → Liste BT/BL/BA/Soumission pour sélecteur de note (filtrée: brouillons BT/BL, BA en cours, soum. envoyées/acceptées + filtre client + description du doc)
 /api/work-orders                       → CRUD BT
-/api/work-orders/[id]/send-email       → Envoi email BT
-/api/work-orders/[id]/signature        → Capture signature BT
+/api/work-orders/[id]/send-email       → Envoi email BT (public avec jeton ?k=, sinon session)
+/api/work-orders/[id]/public           → Lecture BT pour la page de signature (public avec jeton ?k=)
+/api/work-orders/[id]/complete-signature → Signature + envoi auto + sortie de stock (public avec jeton ?k=)
 /api/delivery-notes                    → CRUD BL (GET liste + POST création)
 /api/delivery-notes/[id]              → GET/PUT/DELETE BL individuel
 /api/delivery-notes/[id]/send-email    → Envoi email BL + inventaire OUT + suivi BA
-/api/delivery-notes/[id]/signature     → Capture signature BL
 /api/delivery-notes/[id]/complete-signature → Complétion signature + changement statut (finalisation partagée: lib/services/delivery-note-finalize.js)
 /api/delivery-notes/[id]/ship          → Expédition SANS signature (colis): BL finalisé comme à la signature, sans signature
 /api/delivery-notes/[id]/pdf           → PDF du BL pour impression (bordereau pliable si expédié sans signature)
-/api/delivery-notes/[id]/public        → Accès public BL (vue client sans auth)
+/api/delivery-notes/[id]/public        → Accès public BL (vue client, jeton ?k= obligatoire)
 /api/purchase-orders                   → CRUD BA Client
 /api/purchase-orders/[id]/send-confirmation → Envoi BCC (confirmation commande)
 /api/purchase-orders/[id]/invoices     → Factures liées au BA (via BT/BL rattachés) + URL signée PDF (onglet Docs du dossier BA)
@@ -558,6 +589,8 @@ lib/panel/layout.ts                 → Panneau virtuel: CALCULS purs et testés
 lib/panel/items.ts                  → Panneau virtuel: fabrique des pièces d'une disposition (depuis une fiche, rail, goulotte, pièce libre)
 lib/services/panel-layouts.js       → Panneau virtuel: validation des dispositions, import d'une soumission, cascade de renommage
 lib/services/panel-specs.js         → Panneau virtuel: helpers serveur (URL signées des photos, cascades renommage/fusion/suppression)
+lib/auth/publicApiRoutes.js         → Sécurité: liste UNIQUE des routes/pages publiques + hasCronSecret() (importée par middleware.js, Edge)
+lib/auth/server.js                  → Sécurité: getRequestUser(), authorizeDocumentAccess() (jeton ?k= → session → cron), unauthorized()
 lib/supabase.js                     → Client Supabase (browser)
 lib/supabaseAdmin.js                → Client Supabase (server, bypass RLS)
 ```
@@ -916,10 +949,10 @@ Code: `lib/services/email-service.js` fonction `toQuarterHourUp()`
 # Supabase
 NEXT_PUBLIC_SUPABASE_URL      # URL Supabase
 NEXT_PUBLIC_SUPABASE_ANON_KEY # Clé publique Supabase
-SUPABASE_SERVICE_ROLE_KEY     # Clé admin (server-side)
+SUPABASE_SERVICE_ROLE_KEY     # Clé admin (server-side) — SENSITIVE dans Vercel
 
 # Email (Resend)
-RESEND_API_KEY                # API Resend pour emails
+RESEND_API_KEY                # API Resend pour emails — SENSITIVE dans Vercel
 RESEND_FROM_EMAIL             # noreply@servicestmt.ca
 COMPANY_EMAIL                 # info.servicestmt@gmail.com (CC bureau)
 
@@ -927,7 +960,7 @@ COMPANY_EMAIL                 # info.servicestmt@gmail.com (CC bureau)
 VERCEL_URL                    # URL production
 
 # Sécurité
-CRON_SECRET                   # Auth pour cron jobs
+CRON_SECRET                   # Auth pour cron jobs (Vercel l'envoie en Authorization: Bearer aux crons) — SENSITIVE dans Vercel
 ```
 
 ---
@@ -1646,6 +1679,29 @@ CRON_SECRET                   # Auth pour cron jobs
       (coûtant figé). Un changement de vendant seul ne change pas `cost_price_updated_at`
     - Migration `20261217_add_cost_price_updated_at.sql` **appliquée** (2026-12-17): 184 fiches datées au départ,
       214 avec une flèche. Les autres se datent au prochain changement de coûtant
+
+58. ~~**Audit de sécurité et correctifs (Supabase + code)**~~ - ✅ COMPLÉTÉ (2026-12-18). Rapport: `docs/SECURITE_AUDIT_2026-12-18.md`
+    - Constats vérifiés: 86 routes API sur 89 **sans authentification** (données lisibles/modifiables depuis
+      Internet, `service_role`), route `admin/restore` ouverte, RLS laissant le rôle `anon` lire/écrire 17 tables,
+      bouton « Créer un compte », 2 buckets publics, liens de signature à id séquentiel, 13 fonctions sans
+      `search_path`. Aucun secret dans le dépôt ni l'historique git
+    - `middleware.js` v2.0.0 (refus par défaut, 401 API / redirection pages, session vérifiée par `getUser`,
+      repli cookie si Supabase Auth injoignable), `lib/auth/publicApiRoutes.js` + `lib/auth/server.js` (nouveaux)
+    - Jeton de lien de signature: migration `20261218c_add_public_token.sql` (**appliquée**), routes
+      `[id]/public`, `complete-signature`, `send-email` (BT + BL) exigent `?k=` ou session; `WorkOrderForm.js`
+      v1.8.0, `DeliveryNoteForm.js` v3.9.0, `client-signature.js` v2.1.0, pages client BT v1.2.0 / BL v1.3.0,
+      `public_token` dans les listes BT/BL. Routes `[id]/signature` (BT + BL, sans appelant, sans contrôle) supprimées
+    - `app/api/admin/restore/route.ts` v1.1.0 (session ou secret cron), `lib/supabaseAdmin.js` v1.2.0 (plus de
+      repli anon), `app/login/page.js` v2.0.0 (plus d'inscription), `.gitignore` (`.env*`), routes mortes
+      `send-submission-email` / `send-purchase-email` + dépendance SendGrid supprimées
+    - `components/SoumissionsManager.js` v2.12.0: fichiers joints par URL signée (bucket `submissions-files`
+      privé après déploiement)
+    - Migrations SQL: `20261218_fix_function_search_path.sql` (**appliquée**, triggers testés),
+      `20261218b_rls_authenticated_only.sql` (anon révoqué + policies `TO authenticated`), `20261218c_add_public_token.sql`
+    - **Règles:** voir « Sécurité — authentification des routes API et des pages » (Standards de Code)
+    - **Reste (Dashboard Supabase, à la main):** désactiver « Allow new users to sign up », activer « Leaked password
+      protection », activer MFA sur les 2 comptes, mettre à jour Postgres (correctifs de sécurité); Vercel: marquer
+      les 3 secrets « Sensitive », supprimer `SENDGRID_API_KEY` si présente
 
 ### À faire (priorité utilisateur)
 6. **Statut soumissions** - Import partiel + changement auto "Acceptée" + ref croisée BA

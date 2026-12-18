@@ -1,9 +1,10 @@
 /**
  * @file app/api/work-orders/[id]/send-email/route.js
  * @description Envoi du courriel BT (PDF) + sortie de stock.
- * @version 1.4.0
- * @date 2026-12-15
+ * @version 1.5.0
+ * @date 2026-12-18
  * @changelog
+ *   1.5.0 - Sécurité: accès par jeton du lien de signature (?k=public_token), session ou secret cron; refus 401 sinon (audit 2026-12-18)
  *   1.4.0 - Produits assemblés (kits): la ligne d'un kit est remplacée par ses composantes à la sortie de stock (lib/services/product-kits.js)
  *   1.3.0 - Fusion des items non-inventaire: produit et sortie de stock toujours dans `products`
  *   1.2.1 - Client Supabase créé avec `fetch` sans cache (lib/supabaseFetch.js): Next.js 14 pouvait servir ses lectures depuis le Data Cache figé
@@ -21,6 +22,7 @@
 // ============================================
 
 import { NextResponse } from 'next/server';
+import { authorizeDocumentAccess } from '../../../../../lib/auth/server';
 import { createClient } from '@supabase/supabase-js';
 import { noStoreFetch } from '../../../../../lib/supabaseFetch';
 import { WorkOrderEmailService } from '../../../../../lib/services/email-service.js';
@@ -39,6 +41,9 @@ const supabaseAdmin = createClient(
 
 export async function POST(request, { params }) {
   try {
+    // Sécurité: jeton du lien de signature (?k=) OU session OU secret cron (lib/auth/server.js)
+    const access = await authorizeDocumentAccess(request, 'work_orders', params.id);
+    if (!access.ok) return access.response;
     const { id } = params;
     const body = await request.json();
     
@@ -335,6 +340,9 @@ export async function POST(request, { params }) {
 
 export async function GET(request, { params }) {
   try {
+    // Sécurité: jeton du lien de signature (?k=) OU session OU secret cron (lib/auth/server.js)
+    const access = await authorizeDocumentAccess(request, 'work_orders', params.id);
+    if (!access.ok) return access.response;
     const { id } = params;
 
     if (!id || isNaN(parseInt(id))) {

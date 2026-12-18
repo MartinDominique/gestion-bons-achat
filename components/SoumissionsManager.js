@@ -6,9 +6,10 @@
  *              - Recherche produits (tolérante aux tirets/accents), calcul taxes QC, gestion fichiers
  *              - Modal « Modifier l'article »: calculateur de marge, ajustement du stock
  *                et répercussion des prix dans la fiche inventaire
- * @version 2.11.0
- * @date 2026-12-17
+ * @version 2.12.0
+ * @date 2026-12-18
  * @changelog
+ *   2.12.0 - Sécurité: fichiers joints ouverts/téléchargés par URL signée (1 h) depuis leur chemin Storage — le bucket `submissions-files` devient privé; repli sur l'ancienne URL publique
  *   2.11.0 - Colonne « Màj coût » (tableau desktop, entre Prix Coût et Total Vente) + ligne dans les cartes
  *            cellulaire: date AA/MM de la dernière mise à jour du coûtant de la FICHE + flèche ▲ rouge /
  *            ▼ verte (coûtant monté / baissé). Fiches relues en une requête groupée; écran seulement,
@@ -1510,22 +1511,41 @@ const removeFile = async (index) => {
   setSubmissionForm(prev => ({...prev, files: newFiles}));
 };
 
-const openFile = (file) => {
-  if (file.url) {
-    window.open(file.url, '_blank');
+// URL d'accès à un fichier joint: URL signée (1 h) depuis son chemin Storage — le bucket
+// `submissions-files` est privé depuis l'audit sécurité (2026-12-18). Repli sur l'ancienne URL
+// publique enregistrée pour les fichiers sans chemin.
+const resolveFileUrl = async (file) => {
+  if (file?.path) {
+    const { data, error } = await supabase.storage
+      .from('submissions-files')
+      .createSignedUrl(file.path, 3600);
+    if (!error && data?.signedUrl) return data.signedUrl;
+    console.error('Erreur URL signée:', error);
+  }
+  return file?.url || null;
+};
+
+const openFile = async (file) => {
+  // Ouvrir l'onglet tout de suite (sinon le navigateur bloque la fenêtre après l'attente réseau)
+  const tab = window.open('', '_blank');
+  const url = await resolveFileUrl(file);
+  if (url) {
+    if (tab) tab.location.href = url; else window.open(url, '_blank');
   } else {
+    if (tab) tab.close();
     alert('Fichier non accessible - URL manquante');
   }
 };
 
 const downloadFile = async (file) => {
-  if (!file.url) {
+  const url = await resolveFileUrl(file);
+  if (!url) {
     alert('Impossible de télécharger - URL manquante');
     return;
   }
 
   try {
-    const response = await fetch(file.url);
+    const response = await fetch(url);
     const blob = await response.blob();
     
     const url = window.URL.createObjectURL(blob);
@@ -3260,7 +3280,7 @@ const cleanupFilesForSubmission = async (files) => {
               </div>
               
               <div className="flex flex-wrap gap-2 sm:flex-nowrap">
-                {file.url ? (
+                {(file.path || file.url) ? (
                   <>
                     <button
                       type="button"

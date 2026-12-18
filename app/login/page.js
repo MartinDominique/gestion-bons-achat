@@ -1,4 +1,15 @@
-//app/login/page.js
+/**
+ * @file app/login/page.js
+ * @description Page de connexion (courriel + mot de passe Supabase Auth).
+ *              - Aucune inscription depuis l'app: les comptes se créent dans le Dashboard Supabase
+ *                (Authentication → Users → Add user). L'inscription publique doit aussi être
+ *                désactivée côté Supabase (« Allow new users to sign up »).
+ * @version 2.0.0
+ * @date 2026-12-18
+ * @changelog
+ *   2.0.0 - Sécurité: retrait du bouton « Créer un compte » (signUp) — n'importe qui pouvait se créer un accès
+ *   1.0.0 - Version initiale (sans en-tête)
+ */
 
 'use client';
 import { useState } from 'react';
@@ -27,25 +38,6 @@ export default function LoginPage() {
       const lastPage = localStorage.getItem('lastVisitedPage') || 'bons-achat';
       router.push('/' + lastPage);
       router.refresh();
-    }
-  }
-
-  async function handleSignup() {
-    if (!email || !password) {
-      setError('Email et mot de passe requis');
-      return;
-    }
-    
-    setError('');
-    setLoading(true);
-    
-    const { error } = await supabase.auth.signUp({ email, password });
-
-    setLoading(false);
-    if (error) {
-      setError(error.message);
-    } else {
-      alert('Compte créé ! Vérifie ton courriel pour confirmer.');
     }
   }
 
@@ -89,13 +81,6 @@ export default function LoginPage() {
             {loading ? 'Connexion...' : 'Se connecter'}
           </button>
         </form>
-        <button
-          onClick={handleSignup}
-          disabled={loading}
-          className="mt-4 w-full bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:hover:bg-gray-700 text-sm py-2 rounded-md disabled:opacity-50 dark:text-gray-300"
-        >
-          Créer un compte
-        </button>
       </div>
     </div>
   );

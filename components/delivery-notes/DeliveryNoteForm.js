@@ -9,9 +9,10 @@
  *              - Matériaux (réutilise MaterialSelector)
  *              - Support Backorder (BO): colonnes commandé/livré/BO, bandeau, liens parent/child
  *              Mobile-first: 95% usage tablette/mobile
- * @version 3.8.0
- * @date 2026-12-11
+ * @version 3.9.0
+ * @date 2026-12-18
  * @changelog
+ *   3.9.0 - Sécurité: le lien de signature client porte le jeton `?k=public_token` du BL (l'id seul ne donne plus accès)
  *   3.8.0 - Expédition sans signature: « Voir et expédier » sauvegarde puis ouvre la page d'aperçu
  *           /bons-travail/bl/[id]/expedition (bordereau visible AVANT d'accepter, impression directe);
  *           plus d'onglet PDF automatique (ne s'imprimait pas sur la tablette). « Imprimer » d'un BL
@@ -845,7 +846,9 @@ export default function DeliveryNoteForm({
         setCurrentBLStatus('ready_for_signature');
 
         // Réutiliser le même onglet client (éviter multiples onglets avec données périmées)
-        const clientUrl = `/bons-travail/bl/${blId}/client?t=${Date.now()}`;
+        const publicToken = result.public_token || deliveryNote?.public_token;
+        const tokenParam = publicToken ? `&k=${encodeURIComponent(publicToken)}` : '';
+        const clientUrl = `/bons-travail/bl/${blId}/client?t=${Date.now()}${tokenParam}`;
         if (clientWindowRef.current && !clientWindowRef.current.closed) {
           clientWindowRef.current.location.href = clientUrl;
           clientWindowRef.current.focus();

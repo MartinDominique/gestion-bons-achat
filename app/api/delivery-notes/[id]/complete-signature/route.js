@@ -1,9 +1,10 @@
 /**
  * @file app/api/delivery-notes/[id]/complete-signature/route.js
  * @description Signature complète + envoi automatique du BL + création BL suivi backorder
- * @version 1.7.1
- * @date 2026-12-14
+ * @version 1.8.0
+ * @date 2026-12-18
  * @changelog
+ *   1.8.0 - Sécurité: accès par jeton du lien de signature (?k=public_token), session ou secret cron; refus 401 sinon (audit 2026-12-18)
  *   1.7.1 - Client Supabase créé avec `fetch` sans cache (lib/supabaseFetch.js): Next.js 14 pouvait servir ses lectures depuis le Data Cache figé
  *   1.7.0 - Inventaire, suivi BA, backorder et courriel déplacés dans
  *           lib/services/delivery-note-finalize.js (partagé avec l'expédition SANS signature,
@@ -29,6 +30,7 @@
  */
 
 import { NextResponse } from 'next/server';
+import { authorizeDocumentAccess } from '../../../../../lib/auth/server';
 import { createClient } from '@supabase/supabase-js';
 import { noStoreFetch } from '../../../../../lib/supabaseFetch';
 import { loadDeliveryNote, finalizeDeliveryNote } from '../../../../../lib/services/delivery-note-finalize.js';
@@ -41,6 +43,9 @@ const supabaseAdmin = createClient(
 
 export async function POST(request, { params }) {
   try {
+    // Sécurité: jeton du lien de signature (?k=) OU session OU secret cron (lib/auth/server.js)
+    const access = await authorizeDocumentAccess(request, 'delivery_notes', params.id);
+    if (!access.ok) return access.response;
     const { id } = params;
     const body = await request.json();
 

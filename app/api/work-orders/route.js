@@ -1,3 +1,12 @@
+/**
+ * @file app/api/work-orders/route.js
+ * @description CRUD des Bons de Travail (GET liste, POST création, PUT modification, DELETE).
+ * @version 1.1.0
+ * @date 2026-12-18
+ * @changelog
+ *   1.1.0 - Sécurité: `public_token` renvoyé dans la liste (lien de signature client avec jeton)
+ *   1.0.0 - Version initiale (sans en-tête)
+ */
 // /app/api/work-orders/route.js
 import { supabase } from '../../../lib/supabase';
 import { supabaseAdmin } from '../../../lib/supabaseAdmin';
@@ -279,6 +288,7 @@ export async function GET(request) {
       .select(`
         id,
         bt_number,
+        public_token,
         client_id,
         linked_po_id,
         work_date,
