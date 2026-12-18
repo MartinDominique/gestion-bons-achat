@@ -1,9 +1,16 @@
-///////////////////////////////////////////
-//app/api/clients/route.js
-/////////////////////////////////////////
-
+/**
+ * @file app/api/clients/route.js
+ * @description Liste des clients (GET) pour les sélecteurs de l'app.
+ * @version 1.1.0
+ * @date 2026-12-18
+ * @changelog
+ *   1.1.0 - Fix: la lecture passait par le client anon côté serveur → 401 « permission denied »
+ *           depuis la migration RLS (anon sans droits). Lecture via supabaseAdmin (route protégée
+ *           par le middleware)
+ *   1.0.0 - Version initiale (sans en-tête)
+ */
 import { NextResponse } from 'next/server';
-import { createClient } from '../../../lib/supabase';
+import { supabaseAdmin } from '../../../lib/supabaseAdmin';
 
 // ⭐ CRITIQUE: Forcer Next.js à ne PAS cacher cette route
 export const dynamic = 'force-dynamic';
@@ -12,12 +19,11 @@ export const fetchCache = 'force-no-store';
 
 export async function GET() {
   try {
-    const supabase = createClient();
     
     // ⭐ AJOUT: Log pour diagnostiquer
     console.log('🔍 API /api/clients appelée à', new Date().toISOString());
     
-    const { data, error } = await supabase
+    const { data, error } = await supabaseAdmin
       .from('clients')
       .select('*')
       .order('name', { ascending: true });

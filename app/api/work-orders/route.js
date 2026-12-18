@@ -1,14 +1,16 @@
 /**
  * @file app/api/work-orders/route.js
  * @description CRUD des Bons de Travail (GET liste, POST création, PUT modification, DELETE).
- * @version 1.1.0
+ * @version 1.2.0
  * @date 2026-12-18
  * @changelog
+ *   1.2.0 - Fix: GET (liste) et DELETE lisaient/écrivaient avec le client anon côté serveur →
+ *           401 « permission denied » depuis la migration RLS (anon sans droits). Toutes les
+ *           requêtes passent par supabaseAdmin (la route est déjà protégée par le middleware)
  *   1.1.0 - Sécurité: `public_token` renvoyé dans la liste (lien de signature client avec jeton)
  *   1.0.0 - Version initiale (sans en-tête)
  */
 // /app/api/work-orders/route.js
-import { supabase } from '../../../lib/supabase';
 import { supabaseAdmin } from '../../../lib/supabaseAdmin';
 
 // === Arrondi au quart d'heure supérieur (HH:MM -> heures décimales) ===
@@ -87,7 +89,7 @@ export async function POST(request) {
       );
     }
 
-    const client = supabaseAdmin || supabase;
+    const client = supabaseAdmin;
 
     // Remplacez la section "Gérer la création automatique de purchase_order" dans POST par ceci :
 
@@ -283,7 +285,7 @@ export async function GET(request) {
     const client_id = searchParams.get('client_id');
     const search = searchParams.get('search');
 
-    let query = supabase
+    let query = supabaseAdmin
       .from('work_orders')
       .select(`
         id,
@@ -392,7 +394,7 @@ export async function PUT(request) {
       );
     }
 
-    const client = supabaseAdmin || supabase;
+    const client = supabaseAdmin;
 
         // Gérer la création automatique de purchase_order si nécessaire
         let finalLinkedPoId = null;
@@ -578,7 +580,7 @@ export async function DELETE(request) {
     }
 
     // Supabase CASCADE va supprimer automatiquement les work_order_materials
-    const { error } = await supabase
+    const { error } = await supabaseAdmin
       .from('work_orders')
       .delete()
       .eq('id', id);

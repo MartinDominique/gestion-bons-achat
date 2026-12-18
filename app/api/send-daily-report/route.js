@@ -3,9 +3,11 @@
  * @description Envoi automatique du rapport quotidien des achats fournisseurs (AF en cours)
  *              par courriel (Resend). Le gabarit HTML vit dans
  *              lib/services/daily-purchase-report.js (pur, testé).
- * @version 1.3.2
- * @date 2026-12-14
+ * @version 1.3.3
+ * @date 2026-12-18
  * @changelog
+ *   1.3.3 - Fix: client Supabase créé avec la clé anon → lectures refusées (401) depuis la migration
+ *           RLS (anon sans droits). Clé service_role (route protégée par le secret cron)
  *   1.3.2 - Client Supabase créé avec `fetch` sans cache (lib/supabaseFetch.js): Next.js 14 pouvait servir ses lectures depuis le Data Cache figé + revalidate = 0
  *   1.3.1 - Fix build Vercel: import relatif au lieu de l'alias `@/` (aucun alias n'est
  *           configuré dans ce projet → « Module not found », tous les déploiements
@@ -33,7 +35,7 @@ import { buildDailyReportHtml, buildSubject } from '../../../lib/services/daily-
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL,
-  process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+  process.env.SUPABASE_SERVICE_ROLE_KEY,
   { global: { fetch: noStoreFetch } }
 );
 

@@ -1695,13 +1695,16 @@ CRON_SECRET                   # Auth pour cron jobs (Vercel l'envoie en Authoriz
       repli anon), `app/login/page.js` v2.0.0 (plus d'inscription), `.gitignore` (`.env*`), routes mortes
       `send-submission-email` / `send-purchase-email` + dépendance SendGrid supprimées
     - `components/SoumissionsManager.js` v2.12.0: fichiers joints par URL signée (bucket `submissions-files`
-      privé après déploiement)
+      **privé** depuis le 2026-12-18); `components/PurchaseOrderModal.js` v1.5.1: fichiers joints des anciens BA
+      par URL signée (bucket `purchase-orders-pdfs` à passer en privé après son déploiement)
     - Migrations SQL: `20261218_fix_function_search_path.sql` (**appliquée**, triggers testés),
       `20261218b_rls_authenticated_only.sql` (anon révoqué + policies `TO authenticated`), `20261218c_add_public_token.sql`
     - **Règles:** voir « Sécurité — authentification des routes API et des pages » (Standards de Code)
-    - **Reste (Dashboard Supabase, à la main):** désactiver « Allow new users to sign up », activer « Leaked password
-      protection », activer MFA sur les 2 comptes, mettre à jour Postgres (correctifs de sécurité); Vercel: marquer
-      les 3 secrets « Sensitive », supprimer `SENDGRID_API_KEY` si présente
+    - **Fait à la main (2026-12-18):** inscription fermée, MFA sur le compte Supabase (Dashboard), Postgres 17.12,
+      secrets Vercel en type « Secret », `SENDGRID_API_KEY` supprimée. « Leaked password protection » non offert sur le
+      plan FREE (sans objet). PR #230 fusionnée et vérifiée en production (401 partout sans session)
+    - **Reste:** bucket `purchase-orders-pdfs` à passer en privé après déploiement de `PurchaseOrderModal.js` v1.5.1;
+      MFA des utilisateurs de l'app (code à 6 chiffres à la connexion) = développement futur (roadmap)
 
 ### À faire (priorité utilisateur)
 6. **Statut soumissions** - Import partiel + changement auto "Acceptée" + ref croisée BA
