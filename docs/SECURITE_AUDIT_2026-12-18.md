@@ -11,9 +11,10 @@ utilisateurs, 89 routes API. **Rien n'a été modifié**: ce document est le rap
 > voyant BD accessibles). **Fait à la main le 2026-12-18:** inscription fermée, MFA sur le compte Supabase de
 > Martin, Postgres 17.4 → 17.12, secrets Vercel en type « Secret », `SENDGRID_API_KEY` supprimée. « Leaked
 > password protection » **non disponible sur le plan FREE** (sans objet: 2 comptes, inscription fermée).
-> Bucket `submissions-files` **privé** depuis le 2026-12-18. **Reste:** `purchase-orders-pdfs` à passer en privé
-> après le déploiement de `PurchaseOrderModal.js` v1.5.1 (8 anciens BA y ont des fichiers joints); MFA des
-> utilisateurs de l'app (code à 6 chiffres à la connexion) = développement futur, non un réglage.
+> Les 4 buckets Storage sont **privés** depuis le 2026-12-18 (`purchase-orders-pdfs` fermé après la PR #231).
+> Incident post-migration (même jour): les routes `work-orders`, `clients` et `send-daily-report` lisaient la base
+> avec la clé anon côté serveur → 401; corrigé (PR #231). **Reste:** MFA des utilisateurs de l'app (code à
+> 6 chiffres à la connexion) = développement futur, non un réglage.
 
 ---
 

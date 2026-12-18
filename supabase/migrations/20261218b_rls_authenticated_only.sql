@@ -1,8 +1,8 @@
 -- =============================================================================
 -- RLS: fin de l'accès « anon » — audit sécurité 2026-12-18.
 -- Sections 1 et 2 APPLIQUÉES sur Supabase le 2026-12-18 (migration rls_authenticated_only).
--- Section 3 (buckets privés): `submissions-files` passé en privé le 2026-12-18 (PR #230 déployée);
--- `purchase-orders-pdfs` à passer en privé après le déploiement de PurchaseOrderModal.js v1.5.1.
+-- Section 3 (buckets privés): APPLIQUÉE le 2026-12-18 (`submissions-files` après la PR #230,
+-- `purchase-orders-pdfs` après la PR #231). Les 4 buckets sont privés.
 --
 -- Constat: 17 tables ont une policy `USING (true)` sans rôle (= PUBLIC, donc aussi le
 -- rôle `anon`) ET le rôle `anon` a tous les droits (SELECT/INSERT/UPDATE/DELETE) sur
@@ -89,11 +89,10 @@ END $$;
 -- 3. Storage: les 2 buckets publics deviennent privés
 --    ⚠️ Exécuter seulement APRÈS le déploiement du code en URL signées.
 --    submissions-files: FAIT le 2026-12-18 (SoumissionsManager.js v2.12.0 déployé).
---    purchase-orders-pdfs: 8 anciens BA (2025) y ont des fichiers joints lus par leur URL
---    publique → attendre PurchaseOrderModal.js v1.5.1 (URL signées) avant d'exécuter.
+--    purchase-orders-pdfs: FAIT le 2026-12-18 (PurchaseOrderModal.js v1.5.1 déployé, PR #231).
 -- ---------------------------------------------------------------------------
 -- UPDATE storage.buckets SET public = false WHERE id = 'submissions-files';   -- fait 2026-12-18
--- UPDATE storage.buckets SET public = false WHERE id = 'purchase-orders-pdfs';
+-- UPDATE storage.buckets SET public = false WHERE id = 'purchase-orders-pdfs';  -- fait 2026-12-18
 
 -- ---------------------------------------------------------------------------
 -- Vérification après application (doit retourner 0 ligne):
