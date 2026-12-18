@@ -4,9 +4,10 @@
  *              - Bypass authentification via supabaseAdmin
  *              - Auto-correction statut draft → ready_for_signature
  *              - Enrichissement matériaux avec infos produit
- * @version 1.1.1
- * @date 2026-11-28
+ * @version 1.2.0
+ * @date 2026-12-18
  * @changelog
+ *   1.2.0 - Sécurité: accès par jeton du lien de signature (?k=public_token), session ou secret cron; refus 401 sinon (audit 2026-12-18)
  *   1.1.1 - Fusion des items non-inventaire dans `products` (un seul type de produit): ne lit plus que la table `products`
  *   1.1.0 - Fix cache: ajout dynamic=force-dynamic, revalidate=0, Cache-Control no-store
  *           Corrige le bug où la vue client affichait des données obsolètes (sessions/matériaux manquants)
@@ -14,6 +15,7 @@
  */
 
 import { NextResponse } from 'next/server';
+import { authorizeDocumentAccess } from '../../../../../lib/auth/server';
 import { supabaseAdmin } from '../../../../../lib/supabaseAdmin';
 
 // ⚠️ CRITIQUE: Désactiver tout cache Next.js pour cette route
@@ -24,6 +26,9 @@ export const revalidate = 0;
 
 export async function GET(request, { params }) {
   try {
+    // Sécurité: jeton du lien de signature (?k=) OU session OU secret cron (lib/auth/server.js)
+    const access = await authorizeDocumentAccess(request, 'work_orders', params.id);
+    if (!access.ok) return access.response;
     const workOrderId = parseInt(params.id);
     
     if (isNaN(workOrderId)) {

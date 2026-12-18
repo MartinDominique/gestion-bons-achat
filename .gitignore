@@ -2,3 +2,8 @@ node_modules/
 .next/
 .vercel
 *.tsbuildinfo
+
+# Secrets: jamais commités (clés Supabase, Resend, CRON_SECRET)
+.env
+.env.*
+!.env.example

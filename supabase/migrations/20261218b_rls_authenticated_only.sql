@@ -1,6 +1,7 @@
 -- =============================================================================
--- PROPOSITION (à approuver avant application) — RLS: fin de l'accès « anon »
--- Audit sécurité 2026-12-18.
+-- RLS: fin de l'accès « anon » — audit sécurité 2026-12-18.
+-- Sections 1 et 2 APPLIQUÉES sur Supabase le 2026-12-18 (migration rls_authenticated_only).
+-- Section 3 (buckets privés): à exécuter après le déploiement du code (URL signées).
 --
 -- Constat: 17 tables ont une policy `USING (true)` sans rôle (= PUBLIC, donc aussi le
 -- rôle `anon`) ET le rôle `anon` a tous les droits (SELECT/INSERT/UPDATE/DELETE) sur

@@ -3,9 +3,10 @@
  * @description Page publique de présentation du BT au client pour signature
  *              - Charge les données depuis l'API publique (pas d'auth requise)
  *              - Cache-busting pour toujours obtenir les données les plus récentes
- * @version 1.1.1
- * @date 2026-10-09
+ * @version 1.2.0
+ * @date 2026-12-18
  * @changelog
+ *   1.2.0 - Sécurité: jeton `?k=` du lien transmis à /api/work-orders/[id]/public
  *   1.1.1 - Mode sombre: messages Chargement / non trouvé
  *   1.1.0 - Fix: ajout cache-busting (timestamp) et cache:'no-store' au fetch
  *           Corrige le bug où la vue client affichait des données obsolètes
@@ -36,7 +37,10 @@ export default function ClientViewPage() {
       
       // Utiliser la route publique qui ne nécessite pas d'auth
       // ⚠️ CRITIQUE: cache-busting + no-store pour toujours obtenir les données fraîches
-      const response = await fetch(`/api/work-orders/${params.id}/public?t=${Date.now()}`, {
+      // Jeton du lien de signature (?k=): exigé par la route publique depuis l'audit sécurité
+      const k = new URLSearchParams(window.location.search).get('k');
+      const tokenParam = k ? `&k=${encodeURIComponent(k)}` : '';
+      const response = await fetch(`/api/work-orders/${params.id}/public?t=${Date.now()}${tokenParam}`, {
         cache: 'no-store'
       });
       

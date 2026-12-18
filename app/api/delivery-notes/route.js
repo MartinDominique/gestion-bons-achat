@@ -4,9 +4,10 @@
  *              - POST: Créer un nouveau BL (avec support backorder)
  *              - GET: Lister les BL avec filtres et pagination
  *              - DELETE: Supprimer un BL (nettoie child_bl_id du parent)
- * @version 1.4.0
- * @date 2026-12-11
+ * @version 1.5.0
+ * @date 2026-12-18
  * @changelog
+ *   1.5.0 - Sécurité: `public_token` renvoyé dans la liste (lien de signature client avec jeton)
  *   1.4.0 - no_signature (expédition sans signature): accepté au POST (repli sans la colonne
  *           si la migration 20261211 n'est pas appliquée) et renvoyé dans la liste GET
  *   1.3.0 - Fix: INSERT matériaux résilient — retry sans colonnes BO si INSERT échoue
@@ -249,6 +250,7 @@ export async function GET(request) {
       .select(`
         id,
         bl_number,
+        public_token,
         client_id,
         client_name,
         linked_po_id,

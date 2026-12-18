@@ -2,9 +2,10 @@
  * @file app/api/delivery-notes/[id]/public/route.js
  * @description Route publique pour accès client au BL (page signature)
  *              Bypass auth - accessible sans connexion
- * @version 1.2.1
- * @date 2026-11-28
+ * @version 1.3.0
+ * @date 2026-12-18
  * @changelog
+ *   1.3.0 - Sécurité: accès par jeton du lien de signature (?k=public_token), session ou secret cron; refus 401 sinon (audit 2026-12-18)
  *   1.2.1 - Fusion des items non-inventaire dans `products` (un seul type de produit): ne lit plus que la table `products`
  *   1.2.0 - Ajout chargement parent_bl_number/child_bl_number pour affichage BO
  *   1.1.0 - Fix: ajout force-dynamic + revalidate=0 pour éviter le cache
@@ -13,6 +14,7 @@
  */
 
 import { NextResponse } from 'next/server';
+import { authorizeDocumentAccess } from '../../../../../lib/auth/server';
 import { supabaseAdmin } from '../../../../../lib/supabaseAdmin';
 
 export const dynamic = 'force-dynamic';
@@ -20,6 +22,9 @@ export const revalidate = 0;
 
 export async function GET(request, { params }) {
   try {
+    // Sécurité: jeton du lien de signature (?k=) OU session OU secret cron (lib/auth/server.js)
+    const access = await authorizeDocumentAccess(request, 'delivery_notes', params.id);
+    if (!access.ok) return access.response;
     const deliveryNoteId = parseInt(params.id);
 
     if (isNaN(deliveryNoteId)) {

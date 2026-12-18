@@ -3,6 +3,15 @@
 Projet Supabase `mhfqzojqrsqwfisdbhnc` · Production `gestion-bons-achat.vercel.app` · 35 tables, 2 comptes
 utilisateurs, 89 routes API. **Rien n'a été modifié**: ce document est le rapport demandé avant toute action.
 
+> **État au 2026-12-18 (fin de session):** correctifs A, B, C, D (côté code), E (code), F et G **faits**.
+> Migrations `search_path`, `public_token` et RLS (sections 1-2) **appliquées** sur Supabase; le rôle `anon`
+> n'a plus aucun droit sur le schéma public. Le code (middleware refus par défaut, jetons de signature, restore
+> protégé, plus d'inscription, URL signées) est dans la PR à fusionner. **Restent, à la main dans les Dashboards:**
+> Supabase → désactiver « Allow new users to sign up », activer « Leaked password protection », activer MFA,
+> mettre à jour Postgres; Vercel → marquer `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`, `CRON_SECRET`
+> « Sensitive » et supprimer `SENDGRID_API_KEY` si présente. Après le déploiement: passer les buckets
+> `submissions-files` et `purchase-orders-pdfs` en privé (section 3 de la migration RLS).
+
 ---
 
 ## 1. Résumé — ce qui compte vraiment

@@ -6,9 +6,10 @@
  *              - Envoi email automatique
  *              - Déduction inventaire + mouvement d'inventaire
  *              - Ajout PDF au BA lié
- * @version 1.5.0
- * @date 2026-12-15
+ * @version 1.6.0
+ * @date 2026-12-18
  * @changelog
+ *   1.6.0 - Sécurité: accès par jeton du lien de signature (?k=public_token), session ou secret cron; refus 401 sinon (audit 2026-12-18)
  *   1.5.0 - Produits assemblés (kits): la ligne d'un kit est remplacée par ses composantes à la sortie de stock (lib/services/product-kits.js); le kit lui-même n'a pas de stock
  *   1.4.2 - Client Supabase créé avec `fetch` sans cache (lib/supabaseFetch.js): Next.js 14 pouvait servir ses lectures depuis le Data Cache figé
  *   1.4.1 - Fusion des items non-inventaire: sortie de stock toujours dans `products` (avant: la table dépendait de is_non_inventory)
@@ -25,6 +26,7 @@
  */
 
 import { NextResponse } from 'next/server';
+import { authorizeDocumentAccess } from '../../../../../lib/auth/server';
 import { createClient } from '@supabase/supabase-js';
 import { noStoreFetch } from '../../../../../lib/supabaseFetch';
 import { WorkOrderEmailService, WorkOrderPDFService } from '../../../../../lib/services/email-service.js';
@@ -43,6 +45,9 @@ const supabaseAdmin = createClient(
 
 export async function POST(request, { params }) {
   try {
+    // Sécurité: jeton du lien de signature (?k=) OU session OU secret cron (lib/auth/server.js)
+    const access = await authorizeDocumentAccess(request, 'work_orders', params.id);
+    if (!access.ok) return access.response;
     const { id } = params;
     const body = await request.json();
     

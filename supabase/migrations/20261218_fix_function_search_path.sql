@@ -1,6 +1,6 @@
 -- =============================================================================
 -- Sécurité: search_path fixe sur les 13 fonctions signalées par le Security Advisor
--- (lint 0011_function_search_path_mutable), 2026-12-18.
+-- (lint 0011_function_search_path_mutable), 2026-12-18. APPLIQUÉE le 2026-12-18, triggers testés.
 --
 -- Avec `SET search_path = ''`, PostgreSQL ne résout plus aucun nom non qualifié
 -- (sauf pg_catalog, toujours implicite: now(), coalesce(), to_char(), lpad(),

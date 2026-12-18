@@ -3530,4 +3530,44 @@ décembre 2026. Visible pour Martin seulement, jamais pour le client.
 
 ---
 
-*Document genere le 2026-02-05, mis a jour le 2026-12-17 par Claude AI*
+## Sécurité — audit Supabase + code et correctifs ✅ COMPLETE (2026-12-18)
+
+**Demande (Martin, 2026-12-18):** audit de sécurité (Security Advisor: 13 fonctions sans `search_path`; RLS;
+secrets; routes `service_role`) après les récentes cyberattaques. Rapport complet: `docs/SECURITE_AUDIT_2026-12-18.md`.
+
+**Constats (vérifiés en production, sans rien copier):**
+- [x] 86 routes API sur 89 ouvertes sans connexion (`/api/clients` → 200, 44 Ko; `/api/invoices` → 200, 46 Ko)
+- [x] `POST /api/admin/restore` ouvert (écrasement de la base possible par un inconnu)
+- [x] RLS: 17 tables avec policy `USING (true)` sans rôle + rôle `anon` avec tous les droits → `SET ROLE anon`
+      lit 52 clients, 258 BT, 85 BL, 117 soumissions, 153 BA, 214 AF, 1 804 mouvements
+- [x] Page de connexion avec « Créer un compte »; buckets `submissions-files` et `purchase-orders-pdfs` publics;
+      liens de signature à id entier séquentiel; 13 fonctions sans `search_path`; pas de MFA
+- [x] OK: aucun secret dans le dépôt ni l'historique git; `service_role` jamais côté client; crons protégés
+
+**Implementation completee (2026-12-18):**
+- `middleware.js` v2.0.0 — refus par défaut: 401 sur `/api/*` sans session, redirection `/login` pour les pages;
+  exceptions = secret cron + `lib/auth/publicApiRoutes.js`
+- `lib/auth/publicApiRoutes.js`, `lib/auth/server.js` — nouveaux (liste publique, `getRequestUser`,
+  `authorizeDocumentAccess`, `unauthorized`)
+- `supabase/migrations/20261218_fix_function_search_path.sql` — 13 fonctions, appliquée, triggers testés
+  (BT-2026-228, BL-2612-007, `updated_at`, copie des items de soumission)
+- `supabase/migrations/20261218c_add_public_token.sql` — `public_token` BT/BL, appliquée
+- `supabase/migrations/20261218b_rls_authenticated_only.sql` — anon révoqué, policies `TO authenticated`
+- Routes `work-orders/[id]/{public,complete-signature,send-email}` et `delivery-notes/[id]/{public,
+  complete-signature,send-email}` — jeton `?k=` ou session; routes `[id]/signature` (BT + BL) supprimées
+- `WorkOrderForm.js` v1.8.0, `DeliveryNoteForm.js` v3.9.0, `lib/services/client-signature.js` v2.1.0,
+  `app/bons-travail/[id]/client/page.js` v1.2.0, `app/bons-travail/bl/[id]/client/page.js` v1.3.0,
+  `app/api/work-orders/route.js` v1.1.0, `app/api/delivery-notes/route.js` v1.5.0
+- `app/api/admin/restore/route.ts` v1.1.0, `lib/supabaseAdmin.js` v1.2.0, `app/login/page.js` v2.0.0,
+  `components/SoumissionsManager.js` v2.12.0 (URL signées), `.gitignore`, routes SendGrid mortes supprimées
+
+**Impact utilisateur:** aucun pour un utilisateur connecté ni pour un client qui signe (le lien ouvert par
+l'app porte le jeton). Session expirée → retour à la connexion. Nouveau compte → Dashboard Supabase.
+
+**Reste à faire (Dashboard, à la main):** désactiver l'inscription, activer la protection des mots de passe
+compromis et le MFA, mettre à jour Postgres; Vercel: secrets « Sensitive ». Bucket `submissions-files` à passer
+en privé après le déploiement (`UPDATE storage.buckets SET public = false …`, section 3 de la migration RLS).
+
+---
+
+*Document genere le 2026-02-05, mis a jour le 2026-12-18 par Claude AI*
