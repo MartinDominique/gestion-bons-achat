@@ -6,11 +6,14 @@ utilisateurs, 89 routes API. **Rien n'a été modifié**: ce document est le rap
 > **État au 2026-12-18 (fin de session):** correctifs A, B, C, D (côté code), E (code), F et G **faits**.
 > Migrations `search_path`, `public_token` et RLS (sections 1-2) **appliquées** sur Supabase; le rôle `anon`
 > n'a plus aucun droit sur le schéma public. Le code (middleware refus par défaut, jetons de signature, restore
-> protégé, plus d'inscription, URL signées) est dans la PR à fusionner. **Restent, à la main dans les Dashboards:**
-> Supabase → désactiver « Allow new users to sign up », activer « Leaked password protection », activer MFA,
-> mettre à jour Postgres; Vercel → marquer `SUPABASE_SERVICE_ROLE_KEY`, `RESEND_API_KEY`, `CRON_SECRET`
-> « Sensitive » et supprimer `SENDGRID_API_KEY` si présente. Après le déploiement: passer les buckets
-> `submissions-files` et `purchase-orders-pdfs` en privé (section 3 de la migration RLS).
+> protégé, plus d'inscription, URL signées) est **déployé en production** (PR #230 fusionnée le 2026-12-18;
+> vérifié: 401 sur toutes les routes API sans session, redirection des pages vers /login, pages de signature et
+> voyant BD accessibles). **Fait à la main le 2026-12-18:** inscription fermée, MFA sur le compte Supabase de
+> Martin, Postgres 17.4 → 17.12, secrets Vercel en type « Secret », `SENDGRID_API_KEY` supprimée. « Leaked
+> password protection » **non disponible sur le plan FREE** (sans objet: 2 comptes, inscription fermée).
+> Bucket `submissions-files` **privé** depuis le 2026-12-18. **Reste:** `purchase-orders-pdfs` à passer en privé
+> après le déploiement de `PurchaseOrderModal.js` v1.5.1 (8 anciens BA y ont des fichiers joints); MFA des
+> utilisateurs de l'app (code à 6 chiffres à la connexion) = développement futur, non un réglage.
 
 ---
 

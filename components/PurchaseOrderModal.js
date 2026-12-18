@@ -6,9 +6,12 @@
  *              - Gestion des bons de livraison liés
  *              - Modal BCC (confirmation de commande)
  *              - Onglet Docs: factures liées au BA (via BT/BL rattachés) avec PDF (voir / télécharger / générer)
- * @version 1.5.0
- * @date 2026-11-08
+ * @version 1.5.1
+ * @date 2026-12-18
  * @changelog
+ *   1.5.1 - Sécurité: fichiers joints des anciens BA (bucket `purchase-orders-pdfs`, désormais privé)
+ *           ouverts/téléchargés par URL signée (1 h) depuis leur chemin Storage (ou déduit de
+ *           l'ancienne URL publique); les fichiers en base64 sont inchangés
  *   1.5.0 - Prop `initialTab` (ex. 'documents'): onglet affiché à l'ouverture d'un BA existant
  *           (pastille « Factures » de la liste des BA → onglet Docs directement)
  *   1.4.0 - Onglet Docs: BT/BL fermés par déduction « Varia » (aucune facture) signalés sous les factures liées
@@ -570,6 +573,28 @@ const PurchaseOrderModal = ({ isOpen, onClose, editingPO = null, onRefresh, pane
     setFormData(prev => ({ ...prev, files: newFiles }));
   };
 
+  // Chemin Storage d'un fichier joint (anciens BA, bucket `purchase-orders-pdfs`): champ `path`
+  // s'il existe, sinon déduit de l'ancienne URL publique enregistrée.
+  const storagePathOf = (file) => {
+    if (file?.path) return file.path;
+    const m = String(file?.url || '').match(/\/object\/public\/purchase-orders-pdfs\/(.+)$/);
+    return m ? decodeURIComponent(m[1].split('?')[0]) : null;
+  };
+
+  // URL d'accès à un fichier joint: URL signée (1 h) — le bucket `purchase-orders-pdfs` est privé
+  // depuis l'audit sécurité (2026-12-18). Repli sur l'ancienne URL pour un fichier sans chemin.
+  const resolveFileUrl = async (file) => {
+    const path = storagePathOf(file);
+    if (path) {
+      const { data, error } = await supabase.storage
+        .from('purchase-orders-pdfs')
+        .createSignedUrl(path, 3600);
+      if (!error && data?.signedUrl) return data.signedUrl;
+      console.error('Erreur URL signée (BA):', error);
+    }
+    return file?.url || null;
+  };
+
   const downloadFile = async (file) => {
     if (file.data && file.data.startsWith('data:')) {
       // Télécharger depuis base64
@@ -579,33 +604,43 @@ const PurchaseOrderModal = ({ isOpen, onClose, editingPO = null, onRefresh, pane
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
-    } else if (file.url) {
-      // Télécharger depuis URL avec le bon nom
-      try {
-        const response = await fetch(file.url);
-        const blob = await response.blob();
-        const blobUrl = URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = blobUrl;
-        link.download = file.name || 'document.pdf';
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        URL.revokeObjectURL(blobUrl);
-      } catch (error) {
-        console.error('Erreur téléchargement:', error);
-        window.open(file.url, '_blank');
-      }
+      return;
+    }
+    const url = await resolveFileUrl(file);
+    if (!url) return;
+    // Télécharger depuis URL avec le bon nom
+    try {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const blob = await response.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = file.name || 'document.pdf';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(blobUrl);
+    } catch (error) {
+      console.error('Erreur téléchargement:', error);
+      window.open(url, '_blank');
     }
   };
 
-  const viewFile = (file) => {
-  if (file.data && file.data.startsWith('data:')) {
-    window.open(file.data, '_blank');
-  } else if (file.url) {
-    window.open(file.url, '_blank');
-  }
-};
+  const viewFile = async (file) => {
+    if (file.data && file.data.startsWith('data:')) {
+      window.open(file.data, '_blank');
+      return;
+    }
+    // Ouvrir l'onglet tout de suite (sinon le navigateur bloque la fenêtre après l'attente réseau)
+    const tab = window.open('', '_blank');
+    const url = await resolveFileUrl(file);
+    if (url) {
+      if (tab) tab.location.href = url; else window.open(url, '_blank');
+    } else if (tab) {
+      tab.close();
+    }
+  };
 
   // Fonction pour voir les détails d'un achat fournisseur
   const visualizeSupplierPurchase = (purchase) => {
