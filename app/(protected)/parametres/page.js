@@ -5,9 +5,12 @@
  *              - Section Taux & Tarifs horaires (taux régulier, 1.5x, 2x, augmentation)
  *              - Section Facturation (numéros taxes, taux TPS/TVQ, conditions, N° facture)
  *              - Section Sauvegarde & Restauration (procédure + lien vers /admin/restore)
- * @version 2.10.1
- * @date 2026-11-29
+ *              - Onglet « Infos »: manuel d'administration (components/settings/InfoPanel.js)
+ * @version 2.11.0
+ * @date 2026-12-18
  * @changelog
+ *   2.11.0 - Onglet « Infos »: manuel d'administration (ajouter / retirer un utilisateur dans le
+ *            Dashboard Supabase, mot de passe oublié, sécurité, sauvegarde, voyant BD, dépannage, liens)
  *   2.10.1 - Texte du numéro de facture: plus de mention d'Acomba
  *   2.10.0 - Onglets « Général » / « Catégories de produits » (renommer une catégorie: components/catalog/CategoryRenamePanel.js)
  *   2.9.0 - Section Facturation: case « Permettre la suppression d'un paiement depuis la fenêtre
@@ -36,9 +39,10 @@ import { Sun, Moon, Monitor, DollarSign, FileText, Save, RefreshCw, AlertTriangl
 import { effectiveUsdToCadRate, formatRate, formatRateDate } from '../../../lib/utils/currency';
 import { PAYMENT_TERMS, DEFAULT_PAYMENT_TERMS } from '../../../lib/constants/paymentTerms';
 import CategoryRenamePanel from '../../../components/catalog/CategoryRenamePanel';
+import InfoPanel from '../../../components/settings/InfoPanel';
 
 export default function ParametresPage() {
-  const [tab, setTab] = useState('general'); // 'general' | 'categories'
+  const [tab, setTab] = useState('general'); // 'general' | 'categories' | 'infos'
   const { theme, setTheme } = useTheme();
   const [mounted, setMounted] = useState(false);
 
@@ -187,7 +191,7 @@ export default function ParametresPage() {
 
       {/* Onglets */}
       <div className="flex flex-wrap gap-2 border-b border-gray-200 dark:border-gray-700" role="tablist">
-        {[['general', 'Général'], ['categories', 'Catégories de produits']].map(([key, label]) => (
+        {[['general', 'Général'], ['categories', 'Catégories de produits'], ['infos', 'Infos']].map(([key, label]) => (
           <button
             key={key}
             type="button"
@@ -206,6 +210,7 @@ export default function ParametresPage() {
       </div>
 
       {tab === 'categories' && <CategoryRenamePanel />}
+      {tab === 'infos' && <InfoPanel />}
 
       {tab === 'general' && (<>
       {/* Messages */}
