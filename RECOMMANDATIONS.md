@@ -3566,9 +3566,10 @@ l'app porte le jeton). Session expirée → retour à la connexion. Nouveau comp
 
 **Fait le 2026-12-18 (PR #230 fusionnée et déployée, vérifiée en production):** inscription fermée, MFA sur le
 compte Supabase, Postgres 17.12, secrets Vercel en « Secret », SendGrid supprimée, bucket `submissions-files`
-privé. « Leaked password protection »: non offert sur le plan FREE (sans objet). **Reste:** passer
-`purchase-orders-pdfs` en privé après le déploiement de `PurchaseOrderModal.js` v1.5.1 (fichiers joints des
-anciens BA en URL signées). Idée future: MFA des utilisateurs de l'app (code à 6 chiffres à la connexion).
+privé. « Leaked password protection »: non offert sur le plan FREE (sans objet). **PR #231 (même jour):** routes
+`work-orders`, `clients`, `send-daily-report` passées de la clé anon à supabaseAdmin (401 après la migration RLS),
+fichiers joints des anciens BA en URL signées, bucket `purchase-orders-pdfs` privé → les 4 buckets sont privés.
+Idée future: MFA des utilisateurs de l'app (code à 6 chiffres à la connexion).
 
 ---
 

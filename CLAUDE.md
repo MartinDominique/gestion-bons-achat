@@ -1703,8 +1703,12 @@ CRON_SECRET                   # Auth pour cron jobs (Vercel l'envoie en Authoriz
     - **Fait à la main (2026-12-18):** inscription fermée, MFA sur le compte Supabase (Dashboard), Postgres 17.12,
       secrets Vercel en type « Secret », `SENDGRID_API_KEY` supprimée. « Leaked password protection » non offert sur le
       plan FREE (sans objet). PR #230 fusionnée et vérifiée en production (401 partout sans session)
-    - **Reste:** bucket `purchase-orders-pdfs` à passer en privé après déploiement de `PurchaseOrderModal.js` v1.5.1;
-      MFA des utilisateurs de l'app (code à 6 chiffres à la connexion) = développement futur (roadmap)
+    - **Suite (PR #231, même jour):** `work-orders/route.js` v1.2.0, `clients/route.js` v1.1.0 et
+      `send-daily-report/route.js` v1.3.3 lisaient la base avec la clé anon côté serveur → 401 dès la migration RLS
+      (liste BT/BL et « À facturer » en erreur). Corrigé: supabaseAdmin / service_role. **Règle:** une route API ou un
+      cron ne lit JAMAIS la base avec la clé anon (`lib/supabase.js`): toujours `supabaseAdmin` ou `SUPABASE_SERVICE_ROLE_KEY`.
+      Les 4 buckets Storage sont privés (`purchase-orders-pdfs` fermé après le déploiement de la PR #231)
+    - **Reste:** MFA des utilisateurs de l'app (code à 6 chiffres à la connexion) = développement futur (roadmap)
 
 ### À faire (priorité utilisateur)
 6. **Statut soumissions** - Import partiel + changement auto "Acceptée" + ref croisée BA
