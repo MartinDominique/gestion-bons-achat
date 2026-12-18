@@ -641,6 +641,7 @@ components/associations/AssociatedItemsModal.js  → Fenêtre « As »: cocher l
 components/associations/ProductAssociationsPanel.js → Panneau partagé: liste des associés, sélection, ajout/retrait de liens, « Suggéré par »
 components/inventory/ProductKitPanel.js       → Onglet « Composantes » d'un produit assemblé (liste, ajout par recherche, qté par kit, retrait, coûtant calculé, assemblable)
 components/inventory/KitBadge.js              → Pastille « Kit » (Inventaire, recherche BT/BL, recherche et lignes de facture)
+components/settings/InfoPanel.js              → Paramètres → onglet « Infos »: manuel d'administration (ajouter/retirer un utilisateur dans Supabase, mot de passe, sécurité, sauvegarde, voyant BD, dépannage, liens)
 ```
 
 ---
@@ -1709,6 +1710,16 @@ CRON_SECRET                   # Auth pour cron jobs (Vercel l'envoie en Authoriz
       cron ne lit JAMAIS la base avec la clé anon (`lib/supabase.js`): toujours `supabaseAdmin` ou `SUPABASE_SERVICE_ROLE_KEY`.
       Les 4 buckets Storage sont privés (`purchase-orders-pdfs` fermé après le déploiement de la PR #231)
     - **Reste:** MFA des utilisateurs de l'app (code à 6 chiffres à la connexion) = développement futur (roadmap)
+
+59. ~~**Paramètres → onglet « Infos » (manuel d'administration)**~~ - ✅ COMPLÉTÉ (2026-12-18)
+    - Demande de Martin: « as-tu un manuel d'instruction? … ajouter comment ajouter un utilisateur, ça va m'aider plus tard »
+    - `components/settings/InfoPanel.js` (nouveau) + `app/(protected)/parametres/page.js` v2.11.0 (3e onglet)
+    - Contenu (texte seulement, aucun appel API, aucun secret): ajouter / retirer un utilisateur et mot de passe
+      oublié (Dashboard Supabase → Authentication → Users, l'inscription depuis l'app étant fermée), sécurité en
+      place + « à ne jamais faire », sauvegarde (renvoi à l'onglet Général), voyant BD, erreurs courantes, liens
+      (Supabase, Vercel, GitHub) et où est la documentation technique
+    - **Règle:** toute nouvelle procédure manuelle (Dashboard Supabase, Vercel) s'ajoute à cet onglet, en langage
+      non technique, en plus de CLAUDE.md
 
 ### À faire (priorité utilisateur)
 6. **Statut soumissions** - Import partiel + changement auto "Acceptée" + ref croisée BA
