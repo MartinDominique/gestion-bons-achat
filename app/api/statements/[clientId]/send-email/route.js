@@ -13,9 +13,17 @@
  *              - Body save_to_client (défaut true): une adresse saisie à la volée est
  *                enregistrée au dossier client (email_admin s'il est vide, sinon
  *                additional_emails) pour être proposée aux prochains envois
- * @version 1.8.0
- * @date 2026-11-27
+ *              - Historique: chaque envoi RÉUSSI est enregistré dans `statement_sends`
+ *                (snapshot figé: date du relevé, destinataires, solde, intérêts facturés ou
+ *                non, factures incluses avec leur retard, chemin du PDF horodaté). Un aperçu
+ *                n'est jamais enregistré. Lu par /api/statements/[clientId]/history
+ * @version 1.9.0
+ * @date 2026-12-19
  * @changelog
+ *   1.9.0 - Historique des relevés envoyés: ligne `statement_sends` écrite après l'envoi Resend
+ *           (best-effort: un raté d'écriture n'annule pas l'envoi, `history_saved:false` +
+ *           warning renvoyés); PDF d'un envoi réel stocké sous un nom horodaté (plus d'écrasement
+ *           entre deux envois du même jour), l'aperçu garde son chemin habituel (écrasé)
  *   1.8.0 - Compte payeur commun: relevé combiné des fiches regroupées (un seul nom);
  *           une adresse saisie à la volée est enregistrée sur la fiche PAYEUR, et les
  *           courriels des autres fiches du groupe ne sont pas ré-enregistrés en double
@@ -44,6 +52,7 @@ import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '../../../../../lib/supabaseAdmin';
 import { buildStatement } from '../../../../../lib/services/statement-data';
 import { lateInterestNotice } from '../../../../../lib/constants/paymentTerms';
+import { getRequestUser } from '../../../../../lib/auth/server';
 
 const { Resend } = require('resend');
 const { jsPDF } = require('jspdf');
@@ -367,6 +376,58 @@ function generateStatementPDF(statement) {
 }
 
 /**
+ * Enregistre un envoi dans `statement_sends` (historique des relevés envoyés).
+ * Snapshot figé: ce qui a été réclamé au client ce jour-là, même si des paiements
+ * arrivent ensuite. Best-effort: ne lève jamais (l'envoi est déjà parti).
+ * @param {object} statement - relevé construit par buildStatement()
+ * @param {object} opts - { emails, cc, chargeInterest, pdfPath }
+ * @returns {Promise<boolean>} true si la ligne est écrite
+ */
+async function recordStatementSend(statement, { emails, cc, chargeInterest, pdfPath }) {
+  try {
+    const t = statement.totals;
+    const user = await getRequestUser().catch(() => null);
+    const row = {
+      client_id: statement.client.id,
+      client_name: statement.client.name,
+      statement_date: statement.statementDate,
+      sent_at: new Date().toISOString(),
+      sent_to: emails,
+      cc,
+      include_interest: chargeInterest,
+      interest_rate: statement.interestRate,
+      balance: t.balance,
+      interest: t.interest,
+      total_due: chargeInterest ? t.total_with_interest : t.balance,
+      open_count: t.open_count,
+      credit_count: t.credit_count,
+      invoices: statement.invoices.map(inv => ({
+        invoice_id: inv.id,
+        invoice_number: inv.invoice_number,
+        source_number: inv.source_number || null,
+        invoice_date: inv.invoice_date,
+        due_date: inv.due_date,
+        balance: inv.balance,
+        days_overdue: inv.days_overdue,
+        interest: chargeInterest ? inv.interest : 0,
+        is_credit: !!inv.is_credit,
+      })),
+      pdf_path: pdfPath,
+      user_id: user?.id || null,
+    };
+    const { error } = await supabaseAdmin.from('statement_sends').insert(row).select('id').single();
+    if (error) {
+      console.error('Historique des relevés non enregistré:', error.message);
+      return false;
+    }
+    return true;
+  } catch (e) {
+    console.error('Historique des relevés non enregistré:', e.message);
+    return false;
+  }
+}
+
+/**
  * POST /api/statements/[clientId]/send-email
  * Body: { emails?: string[], print_only?: boolean, as_of?: 'YYYY-MM-DD',
  *         include_interest?: boolean, save_to_client?: boolean }
@@ -397,6 +458,7 @@ export async function POST(request, { params }) {
     // Déterminer les destinataires (sauf en aperçu)
     let emailAddresses = [];
     let savedEmails = [];
+    let historySaved = false;
     if (!print_only) {
       if (customEmails && customEmails.length > 0) {
         emailAddresses = customEmails.filter(Boolean);
@@ -423,13 +485,18 @@ export async function POST(request, { params }) {
 
     // Upload dans Storage (bucket invoices, préfixe statements/)
     let pdfUrl = null;
+    let pdfPath = null;
     try {
       const [year, month] = statement.statementDate.split('-');
       const safeName = (statement.client.name || `client-${clientId}`).replace(/[^a-zA-Z0-9-_]/g, '_').substring(0, 40);
       // Suffixe distinct quand les intérêts sont retirés: évite qu'un aperçu précédent
       // (même chemin, donc même URL signée) reste affiché depuis le cache du navigateur.
       const variant = chargeInterest ? '' : '-sans-interets';
-      const storagePath = `statements/${year}/${month}/etat-compte-${safeName}-${statement.statementDate}${variant}.pdf`;
+      // Envoi réel: nom horodaté (HHMMSS) → chaque envoi garde son PDF (historique);
+      // aperçu: chemin stable, écrasé à chaque génération.
+      const stamp = print_only ? '' : `-${new Date().toISOString().slice(11, 19).replace(/:/g, '')}`;
+      const storagePath = `statements/${year}/${month}/etat-compte-${safeName}-${statement.statementDate}${variant}${stamp}.pdf`;
+      pdfPath = storagePath;
 
       const { error: uploadError } = await supabaseAdmin
         .storage.from('invoices')
@@ -528,6 +595,14 @@ export async function POST(request, { params }) {
           console.error('Enregistrement des courriels (non bloquant):', saveErr.message);
         }
       }
+
+      // Historique: trace figée de ce qui vient d'être envoyé (jamais bloquant)
+      historySaved = await recordStatementSend(statement, {
+        emails: emailAddresses,
+        cc: process.env.COMPANY_EMAIL || null,
+        chargeInterest,
+        pdfPath,
+      });
     }
 
     if (print_only) {
@@ -548,6 +623,10 @@ export async function POST(request, { params }) {
     return NextResponse.json({
       success: true,
       saved_emails: savedEmails,
+      history_saved: historySaved,
+      warning: historySaved
+        ? null
+        : 'Relevé envoyé, mais l\'historique des relevés n\'a pas pu être enregistré (voir le journal serveur).',
       message: `État de compte au ${formatDateFr(statement.statementDate)}${
         !chargeInterest && statement.totals.interest > 0 ? ' (sans intérêts de retard)' : ''
       } envoyé à ${emailAddresses.join(', ')}${ccNote}${savedNote}`,

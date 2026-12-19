@@ -13,9 +13,10 @@
  *              - Une table en erreur ou incomplète ⇒ courriel « INCOMPLET » + HTTP 500 (le workflow
  *                GitHub passe au rouge au lieu d'un faux « succès »)
  *              - Tri par created_at avec repli automatique pour les tables sans cette colonne (ex: settings)
- * @version 3.7.0
- * @date 2026-12-15
+ * @version 3.8.0
+ * @date 2026-12-19
  * @changelog
+ *   3.8.0 - Table `statement_sends` ajoutée (état de compte: historique des relevés envoyés)
  *   3.7.0 - Table `product_kit_components` ajoutée (produits assemblés: composantes des kits)
  *   3.6.1 - Client Supabase créé avec `fetch` sans cache (lib/supabaseFetch.js): Next.js 14 pouvait servir ses lectures depuis le Data Cache figé
  *   3.6.0 - Table `items_to_adjust` ajoutée (liste « À Ajuster »: quantités d'inventaire à corriger)
@@ -246,6 +247,7 @@ export async function GET(request: Request) {
       'purchase_orders',           // BA clients — colonne `files` (PDF base64) EXCLUE, voir EXCLUDED_COLUMNS
       'settings',                  // Paramètres globaux (singleton id=1, PAS de created_at)
       'shipping_addresses',
+      'statement_sends',           // État de compte: historique des relevés envoyés (snapshot par envoi)
       'submissions',
       'supplier_documents',
       'supplier_purchase_receipts',// Réceptions AF (partielles/complètes)

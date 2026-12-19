@@ -538,7 +538,8 @@ const total = subtotal + tps + tvq;
 /api/invoices/[id]/sync-inventory      → Ajuste l'inventaire selon les matériaux facturés vs BT/BL (POST; { revert:true } = retour à l'état du BT/BL)
 /api/invoices/deduction                → Déduction « Varia » (POST): ferme un BT/BL depuis la fiche de facturation SANS créer de facture (inventaire ajusté + invoice_id = -2)
 /api/statements/[clientId]              → État de compte client (GET, ?as_of=YYYY-MM-DD)
-/api/statements/[clientId]/send-email   → Aperçu/envoi PDF de l'état de compte (body as_of)
+/api/statements/[clientId]/send-email   → Aperçu/envoi PDF de l'état de compte (body as_of); chaque ENVOI est enregistré dans statement_sends
+/api/statements/[clientId]/history      → Historique: relevés envoyés (snapshot par envoi, ?pdf=<id> → URL signée) + tous les paiements reçus regroupés par saisie
 /api/reports/sales                     → Rapport de ventes comptable (GET: mois/année/plage)
 /api/reports/sales/send-email          → Envoi rapport de ventes PDF au comptable (CC bureau)
 /api/reports/payments                  → Rapport de paiements comptable (GET: mois/année/plage)
@@ -632,6 +633,7 @@ components/invoices/InvoiceEditor.js          → Éditeur facture (lignes édit
 components/invoices/InvoiceReferencePanel.js  → Panneau lecture seule BA/Soumission liés (consultation prix de vente client)
 components/invoices/InvoiceProductSearch.js   → Recherche d'article (tolérante) pour ajouter un matériau à la facture / au détail du forfait
 components/invoices/InvoicePaymentsModal.js   → Fenêtre « Paiements » d'une facture (onglet Factures): date, mode, N° chèque/virement, note, factures réglées par le même paiement, suppression
+components/invoices/StatementHistory.js       → Section « Historique » de l'état de compte: relevés envoyés (quand, à qui, quoi, PDF) + tous les paiements reçus (factures payées comprises)
 components/invoices/AccountingReports.js      → Onglet Rapports compta (ventes + paiements, PDF + envoi comptable)
 components/notes/NotesManager.js              → Tableau de bord Notes (page d'ouverture, recherche, filtre, CRUD)
 components/notes/NoteCard.js                  → Carte note (couleur urgence, checkbox, badge projet cliquable)
@@ -717,6 +719,28 @@ sent_at, paid_at, user_id, created_at, updated_at
 **Facture de crédit (avoir):** `total < 0` (quantités/prix négatifs). Elle apparaît à l'état de compte
 et réduit le solde du client tant qu'elle n'est pas réglée; son règlement est un `invoice_payments`
 de montant **négatif** (remboursement au client ou application sur une autre facture).
+
+### statement_sends (État de compte — historique des relevés envoyés)
+```sql
+id, client_id (fiche PAYEUR, sans FK), client_name, statement_date (« relevé au »), sent_at,
+sent_to (JSONB ["a@b.com"]), cc, include_interest, interest_rate,
+balance, interest, total_due, open_count, credit_count,
+invoices (JSONB figé: [{invoice_id, invoice_number, source_number, invoice_date, due_date, balance, days_overdue, interest, is_credit}]),
+pdf_path (Storage `invoices/statements/AAAA/MM/...-HHMMSS.pdf`), user_id, created_at
+```
+**But (Martin, 2026-12-19):** prouver, pour un client qui paie mal, **quand et quoi** lui a été envoyé (et si les
+intérêts étaient facturés) avant de lui charger des intérêts. Une ligne par **envoi réussi** (`send-email` v1.9.0,
+après la réponse Resend), **jamais pour un aperçu PDF**. Le contenu est un **instantané figé**: les paiements reçus
+ensuite ne le modifient pas. Le PDF d'un envoi réel est horodaté (plus d'écrasement entre deux envois du même jour);
+l'aperçu garde son chemin stable (écrasé). Écriture best-effort: un raté n'annule pas l'envoi (`history_saved:false`
++ avertissement à l'écran). Aucun historique avant le 2026-12-19 (PDF antérieurs dans Storage non reconstitués:
+impossible de distinguer aperçu et envoi). **RLS:** authenticated. **Backup:** v3.8.0. Migration
+`20261219_create_statement_sends.sql` **appliquée** (2026-12-19).
+**Affichage:** fiche État de compte → section « Historique » (`StatementHistory.js`, repliée, 12 derniers mois puis
+« Voir tout ») + mention « Relevé envoyé n× · dernier <date> » sur chaque facture due + colonne « Dernier relevé »
+dans la liste des états de compte (« jamais » en ambre si le client est en retard). Le bloc « Paiements reçus » de la
+même section lit `invoice_payments` (toutes les factures du client, payées comprises, regroupées par saisie comme
+`/api/invoices/[id]/payments`): aucune migration pour lui.
 
 ### notes (Notes)
 ```sql
@@ -1720,6 +1744,29 @@ CRON_SECRET                   # Auth pour cron jobs (Vercel l'envoie en Authoriz
       (Supabase, Vercel, GitHub) et où est la documentation technique
     - **Règle:** toute nouvelle procédure manuelle (Dashboard Supabase, Vercel) s'ajoute à cet onglet, en langage
       non technique, en plus de CLAUDE.md
+
+60. ~~**État de compte: historique des relevés envoyés et des paiements**~~ - ✅ COMPLÉTÉ (2026-12-19)
+    - Besoin (Martin): « savoir quand et quoi a été envoyé comme état de compte pour les clients qui paient mal;
+      par la suite je vais probablement leur charger des intérêts »; voir aussi les paiements des factures déjà
+      payées (qui disparaissent du relevé « open item »)
+    - `supabase/migrations/20261219_create_statement_sends.sql` (**appliquée** par Claude via le connecteur
+      Supabase le 2026-12-19) — table `statement_sends` (snapshot figé par envoi, voir Base de Données)
+    - `app/api/statements/[clientId]/send-email/route.js` v1.9.0 — ligne d'historique après chaque envoi
+      Resend réussi (best-effort), PDF horodaté par envoi
+    - `app/api/statements/[clientId]/history/route.js` (nouveau) + `route.test.js` (4 tests, base simulée) —
+      relevés envoyés, compteur par facture, paiements regroupés par saisie, `?pdf=<id>` URL signée 1 h,
+      compte payeur commun, tolérant si la table manque
+    - `components/invoices/StatementHistory.js` (nouveau) — section « Historique » (2 blocs repliés, pastilles,
+      12 mois puis « Voir tout », tablette 44 px); `ClientStatementView.js` v1.14.0 — section sous les factures
+      (visible même si le compte est à jour), mention « Relevé envoyé n× · dernier <date> » par facture,
+      rafraîchie après envoi / paiement / suppression
+    - `app/api/statements/route.js` v1.3.0 + `components/invoices/StatementManager.js` v1.4.0 — colonne
+      « Dernier relevé » (desktop + cartes), « jamais » en ambre si le client est en retard
+    - `app/api/cron/backup/route.ts` v3.8.0 — table ajoutée au backup
+    - **Règle:** tout envoi d'un état de compte passe par `send-email` (qui écrit l'historique); ne jamais
+      envoyer un relevé par un autre chemin sans écrire `statement_sends`. Les aperçus ne s'enregistrent pas
+    - Non couvert: relevés envoyés avant le 2026-12-19 (aucune trace fiable); intérêts « chargés » restent une
+      décision manuelle (case « Facturer les intérêts » à l'envoi), l'historique sert de preuve
 
 ### À faire (priorité utilisateur)
 6. **Statut soumissions** - Import partiel + changement auto "Acceptée" + ref croisée BA

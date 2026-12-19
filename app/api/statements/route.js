@@ -9,9 +9,13 @@
  *                client; un client dont le compte est créditeur reste listé.
  *              - Compte payeur commun: les fiches regroupées (clients.billing_parent_id)
  *                forment UNE seule ligne, sous un seul nom.
- * @version 1.2.0
- * @date 2026-11-27
+ *              - Dernier relevé envoyé par client (last_statement_sent_at / last_statement_date,
+ *                table statement_sends; null si jamais envoyé ou migration absente)
+ * @version 1.3.0
+ * @date 2026-12-19
  * @changelog
+ *   1.3.0 - Dernier relevé envoyé par client (colonne « Dernier relevé » de la liste); lecture
+ *           tolérante si la table statement_sends n'existe pas encore
  *   1.2.0 - Compte payeur commun: agrégation par fiche payeur, nom du relevé
  *           (statement_name), champ members; la recherche couvre aussi les fiches regroupées
  *   1.1.0 - Notes de crédit prises en compte: solde net (charges - crédits), champ
@@ -58,6 +62,28 @@ export async function GET(request) {
     // Compte payeur commun (U1 + U2 = une seule ligne)
     const billing = await loadBillingMap(supabaseAdmin);
 
+    // Dernier relevé envoyé par fiche payeur (historique; tolérant si la table manque)
+    const lastSendByHead = new Map();
+    try {
+      for (let from = 0; ; from += 1000) {
+        const { data: sends, error: sendErr } = await supabaseAdmin
+          .from('statement_sends')
+          .select('client_id, sent_at, statement_date')
+          .order('sent_at', { ascending: false })
+          .range(from, from + 999);
+        if (sendErr) throw sendErr;
+        for (const s of sends || []) {
+          const head = billing.headOf(s.client_id);
+          if (!lastSendByHead.has(head)) {
+            lastSendByHead.set(head, { sent_at: s.sent_at, statement_date: s.statement_date });
+          }
+        }
+        if (!sends || sends.length < 1000) break;
+      }
+    } catch (e) {
+      console.warn('Dernier relevé envoyé indisponible (statement_sends):', e.message);
+    }
+
     const now = new Date();
     const byClient = new Map();
 
@@ -90,6 +116,8 @@ export async function GET(request) {
           interest: 0,
           oldest_due_date: null,
           max_days_overdue: 0,
+          last_statement_sent_at: headId ? (lastSendByHead.get(headId)?.sent_at || null) : null,
+          last_statement_date: headId ? (lastSendByHead.get(headId)?.statement_date || null) : null,
         });
       }
       const agg = byClient.get(key);
