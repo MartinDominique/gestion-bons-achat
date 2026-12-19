@@ -20,10 +20,19 @@
  *                courriel) est calculé à la date du relevé; la SAISIE D'UN PAIEMENT (retard,
  *                intérêt couru, escompte de chaque facture cochée) et l'historique des
  *                paiements sont calculés à la date du paiement (saisie en différé possible)
+ *              - Section « Historique » (StatementHistory.js): relevés envoyés (quand, à qui,
+ *                quoi, PDF) et tous les paiements reçus, factures payées comprises; mention
+ *                « Relevé envoyé 3× · dernier 15 nov. » sur chaque facture due
  *              - Mobile-first: champs numériques auto-select, touch targets 44px
- * @version 1.13.0
- * @date 2026-12-03
+ * @version 1.14.0
+ * @date 2026-12-19
  * @changelog
+ *   1.14.0 - Historique des relevés envoyés et des paiements (demande Martin 2026-12-19, pour
+ *            documenter ce qui a été envoyé aux clients qui paient mal avant de charger des
+ *            intérêts): section « Historique » sous la liste (visible même si le compte est à
+ *            jour), chargée via /api/statements/[clientId]/history et rafraîchie après un envoi,
+ *            un paiement ou une suppression; sur chaque facture due, « Relevé envoyé n× · dernier
+ *            <date> »; avertissement si l'envoi est parti sans que l'historique soit enregistré
  *   1.13.0 - Retard à la date du paiement (demande Martin 2026-12-03): une facture cochée
  *            affiche « Au paiement du 25 nov.: 4 j de retard · intérêt couru 0,59 $ » (ou
  *            « reçu avant l'échéance ») calculé avec la date saisie, en plus du retard du
@@ -83,6 +92,7 @@ import { PAYMENT_METHODS, paymentMethodLabel } from '../../lib/constants/payment
 import { paymentTermsDefinition } from '../../lib/constants/paymentTerms';
 import { paymentDelay, delayLabel, interestForDays, daysBetween } from '../../lib/utils/paymentDelay';
 import Toast from '../Toast';
+import StatementHistory from './StatementHistory';
 
 const METHODS = PAYMENT_METHODS;
 
@@ -159,6 +169,44 @@ export default function ClientStatementView({ clientId, onClose, onChanged }) {
   // Adresses ajoutées à la volée (hors dossier client) + mémorisation au dossier
   const [extraEmails, setExtraEmails] = useState([]);
   const [saveToClient, setSaveToClient] = useState(true);
+
+  // Historique (relevés envoyés + paiements): chargé à part, jamais bloquant pour le relevé
+  const [history, setHistory] = useState(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState(null);
+  const [pdfBusy, setPdfBusy] = useState(null);
+
+  const loadHistory = useCallback(async () => {
+    setHistoryLoading(true);
+    setHistoryError(null);
+    try {
+      const res = await fetch(`/api/statements/${clientId}/history`);
+      const json = await res.json();
+      if (json.success) setHistory(json.data);
+      else setHistoryError(json.error || 'Historique indisponible');
+    } catch (err) {
+      setHistoryError('Historique indisponible (connexion)');
+    } finally {
+      setHistoryLoading(false);
+    }
+  }, [clientId]);
+
+  useEffect(() => { loadHistory(); }, [loadHistory]);
+
+  // PDF d'un relevé déjà envoyé (URL signée fraîche, bucket privé)
+  const openSendPdf = async (sendId) => {
+    setPdfBusy(sendId);
+    try {
+      const res = await fetch(`/api/statements/${clientId}/history?pdf=${sendId}`);
+      const json = await res.json();
+      if (json.success && json.pdf_url) window.open(json.pdf_url, '_blank');
+      else setError(json.error || 'PDF indisponible');
+    } catch (err) {
+      setError('Erreur de connexion');
+    } finally {
+      setPdfBusy(null);
+    }
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -345,6 +393,7 @@ export default function ClientStatementView({ clientId, onClose, onChanged }) {
       if (json.success) {
         setSuccess('Paiement supprimé');
         await load();
+        loadHistory();
         onChanged?.();
       } else {
         setError(json.error || 'Erreur suppression');
@@ -410,9 +459,12 @@ export default function ClientStatementView({ clientId, onClose, onChanged }) {
       const json = await res.json();
       if (json.success) {
         setSuccess(json.message || 'État de compte envoyé');
+        if (json.warning) setError(json.warning);
         setShowSend(false);
         setCustomEmail('');
         setExtraEmails([]);
+        // Le relevé vient d'être envoyé: l'historique a une ligne de plus
+        loadHistory();
         // Le dossier client vient d'être enrichi: recharger pour proposer les nouvelles adresses
         if (json.saved_emails?.length > 0) load();
       } else {
@@ -862,6 +914,8 @@ export default function ClientStatementView({ clientId, onClose, onChanged }) {
                   const termsDef = paymentTermsDefinition(inv.payment_terms || data?.payment_terms);
                   const discountDays = termsDef?.discount_days || null;
                   const discountOk = discountDays !== null && dSince !== null ? dSince <= discountDays : null;
+                  // Relevés déjà envoyés contenant cette facture (historique)
+                  const sentInfo = history?.invoice_sends?.[inv.id] || null;
                   return (
                     <div
                       key={inv.id}
@@ -919,6 +973,15 @@ export default function ClientStatementView({ clientId, onClose, onChanged }) {
                                 ? 'text-amber-600 dark:text-amber-400'
                                 : 'text-gray-400 dark:text-gray-500 line-through'}>
                                 Intérêt: {fmtCurrency(inv.interest)}
+                              </span>
+                            )}
+                            {sentInfo && (
+                              <span
+                                className="inline-flex items-center gap-1 text-indigo-700 dark:text-indigo-300"
+                                title="Nombre de relevés envoyés par courriel où cette facture figurait"
+                              >
+                                <Send className="w-3 h-3" />
+                                Relevé envoyé {sentInfo.count}× · dernier {fmtDate(String(sentInfo.last_sent_at).slice(0, 10))}
                               </span>
                             )}
                           </div>
@@ -1046,6 +1109,17 @@ export default function ClientStatementView({ clientId, onClose, onChanged }) {
                 })}
               </div>
             </>
+          )}
+
+          {/* Historique: relevés envoyés + paiements reçus (aussi quand le compte est à jour) */}
+          {!loading && data && (
+            <StatementHistory
+              history={history}
+              loading={historyLoading}
+              error={historyError}
+              onOpenPdf={openSendPdf}
+              pdfBusy={pdfBusy}
+            />
           )}
         </div>
 

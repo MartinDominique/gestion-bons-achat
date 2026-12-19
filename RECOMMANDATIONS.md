@@ -3573,4 +3573,51 @@ Idée future: MFA des utilisateurs de l'app (code à 6 chiffres à la connexion)
 
 ---
 
-*Document genere le 2026-02-05, mis a jour le 2026-12-18 par Claude AI*
+## État de compte — Historique des relevés envoyés et des paiements ✅ COMPLETE (2026-12-19)
+
+**Demande utilisateur (Martin, 2026-12-19):** « Je veux voir sur la page État de compte l'historique des
+états de compte envoyés et des paiements. J'ai surtout besoin de savoir quand et quoi a été envoyé comme
+état de compte pour les clients qui paient mal; par la suite je vais probablement leur charger des intérêts. »
+
+**Constat:** les paiements n'étaient visibles que sous les factures encore ouvertes (une facture payée sort du
+relevé « open item », ses paiements n'étaient plus consultables ici); les relevés envoyés n'étaient enregistrés
+nulle part (seul le PDF allait dans Storage, écrasé par un 2e envoi du même jour).
+
+**Implémentation (2026-12-19):**
+- [x] `supabase/migrations/20261219_create_statement_sends.sql` — table `statement_sends`: une ligne par envoi
+      réussi (date du relevé, heure d'envoi, destinataires, copie bureau, intérêts facturés ou non + taux, solde,
+      intérêts, total réclamé, nb de factures/crédits, **factures incluses figées** avec retard et intérêt à ce
+      moment, chemin du PDF horodaté, utilisateur). RLS authenticated, anon révoqué. **Appliquée** (connecteur
+      Supabase, projet `gestion-bons-achat`)
+- [x] `app/api/statements/[clientId]/send-email/route.js` v1.9.0 — écriture de l'historique après l'envoi Resend
+      (best-effort: `history_saved` + `warning`); PDF d'un envoi réel nommé `...-HHMMSS.pdf`; l'aperçu ne s'enregistre pas
+- [x] `app/api/statements/[clientId]/history/route.js` (nouveau, 4 tests Vitest) — `sends` (plus récent d'abord),
+      `invoice_sends` (par facture: nombre + dernier envoi), `payments` (TOUS les paiements du client, regroupés par
+      saisie: même date, mode, référence, `created_at` ± 2 min, avec les factures réglées), `legacy_paid_count`,
+      `?pdf=<id>` → URL signée 1 h; compte payeur commun; `sends_available:false` si la table manque
+- [x] `components/invoices/StatementHistory.js` (nouveau) — section « Historique »: « Relevés envoyés » (ligne =
+      « Envoyé le 19 déc. 2026 à 14 h 02 · relevé au 19 déc. · À: … · 6 factures · Solde · Intérêts facturés /
+      Sans intérêts · Total réclamé », clic = tableau des factures du relevé + bouton « PDF envoyé ») et
+      « Paiements reçus » (date, montant, escompte, mode, N°, note, factures réglées avec « reçu n j après
+      l'échéance »). Repliés par défaut avec pastille; 12 derniers mois puis « Voir tout »
+- [x] `components/invoices/ClientStatementView.js` v1.14.0 — section sous la liste des factures (aussi quand le
+      compte est à jour), mention « Relevé envoyé n× · dernier <date> » sur chaque facture due, rechargement
+      après envoi / paiement / suppression, avertissement si l'historique n'a pas pu être écrit
+- [x] `app/api/statements/route.js` v1.3.0 + `components/invoices/StatementManager.js` v1.4.0 — colonne
+      « Dernier relevé » (desktop) + ligne dans les cartes mobile; « jamais » en ambre si le client est en retard
+- [x] `app/api/cron/backup/route.ts` v3.8.0 — `statement_sends` dans le backup
+- [x] CLAUDE.md (API, composants, table, roadmap item 60)
+
+**Décisions:**
+- Les **aperçus PDF ne comptent pas** comme envoi (seul un courriel parti compte).
+- **Pas de reconstitution** des relevés antérieurs au 2026-12-19 à partir des PDF de Storage: impossible de
+  distinguer un aperçu d'un envoi (recommandation de Claude, acceptée).
+- Le choix de **charger les intérêts** reste manuel (case « Facturer les intérêts de retard » à l'envoi);
+  l'historique sert de preuve (« avisé le … avec intérêts de … $ »).
+- Section en bas de la fiche (pas d'onglets): le relevé et la saisie de paiement gardent la priorité à l'écran.
+
+**Vérifié:** `npm test` (132 tests), `next build`.
+
+---
+
+*Document genere le 2026-02-05, mis a jour le 2026-12-19 par Claude AI*

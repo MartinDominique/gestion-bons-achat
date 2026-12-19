@@ -9,9 +9,13 @@
  *              - Tri: Nom (A-Z) / Montant dû / En retard — boutons dans la barre (tous appareils)
  *                + en-têtes cliquables du tableau desktop, choix mémorisé (localStorage)
  *              - Mobile-first (cartes) + tableau desktop
- * @version 1.3.0
- * @date 2026-11-27
+ *              - Colonne « Dernier relevé » (date du dernier état de compte envoyé par courriel,
+ *                « jamais » sinon) — desktop + cartes mobile
+ * @version 1.4.0
+ * @date 2026-12-19
  * @changelog
+ *   1.4.0 - Colonne « Dernier relevé » (historique statement_sends): repérer d'un coup d'œil les
+ *           clients en retard à qui aucun relevé n'a été envoyé récemment
  *   1.3.0 - Compte payeur commun: une seule ligne pour les fiches client regroupées
  *           (ex. usines U1 + U2), avec le rappel des fiches couvertes sous le nom
  *   1.2.0 - Outil de tri: Nom (ordre alphabétique, fr-CA), Montant dû (décroissant), En retard
@@ -26,11 +30,24 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { Search, X, RefreshCw, AlertCircle, Users, Clock, ChevronRight, ArrowDownAZ, ArrowDown01, ArrowUpDown } from 'lucide-react';
+import { Search, X, RefreshCw, AlertCircle, Users, Clock, ChevronRight, ArrowDownAZ, ArrowDown01, ArrowUpDown, Send } from 'lucide-react';
 import ClientStatementView from './ClientStatementView';
 
 const fmtCurrency = (amount) =>
   new Intl.NumberFormat('fr-CA', { style: 'currency', currency: 'CAD' }).format(amount || 0);
+
+const MONTHS_FR = ['', 'jan.', 'fév.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+// Date du dernier relevé envoyé (fuseau Québec), ex: « 15 nov. 2026 »
+const fmtSentDate = (iso) => {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  const ymd = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Toronto', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(d);
+  const [y, m, day] = ymd.split('-');
+  return `${parseInt(day)} ${MONTHS_FR[parseInt(m)]} ${y}`;
+};
 
 // Solde créditeur (crédits > factures dues): affiché en vert, jamais en « dû »
 const balanceClass = (balance) =>
@@ -297,6 +314,12 @@ export default function StatementManager({ autoOpenClientId, onAutoOpenConsumed 
                   )}
                   {c.interest > 0 && <span className="text-amber-600 dark:text-amber-400">+ {fmtCurrency(c.interest)} int.</span>}
                 </div>
+                <div className="mt-0.5 text-xs text-gray-500 dark:text-gray-400 inline-flex items-center gap-1">
+                  <Send className="w-3 h-3" />
+                  {c.last_statement_sent_at
+                    ? <>Dernier relevé: {fmtSentDate(c.last_statement_sent_at)}</>
+                    : <span className={c.overdue_balance > 0 ? 'text-amber-600 dark:text-amber-400' : ''}>Aucun relevé envoyé</span>}
+                </div>
               </button>
             ))}
           </div>
@@ -317,6 +340,7 @@ export default function StatementManager({ autoOpenClientId, onAutoOpenConsumed 
                   <th className="px-6 py-4 text-right text-sm font-semibold text-gray-700 dark:text-gray-300">
                     <SortableHeader label="Solde dû" value="balance" sortBy={sortBy} onSort={changeSort} align="right" />
                   </th>
+                  <th className="px-6 py-4 text-left text-sm font-semibold text-gray-700 dark:text-gray-300" title="Dernier état de compte envoyé par courriel">Dernier relevé</th>
                   <th className="px-6 py-4 text-right text-sm font-semibold text-gray-700 dark:text-gray-300"></th>
                 </tr>
               </thead>
@@ -354,6 +378,11 @@ export default function StatementManager({ autoOpenClientId, onAutoOpenConsumed 
                         : <span className="text-gray-400">—</span>}
                     </td>
                     <td className={`px-6 py-3 text-right text-sm font-bold ${balanceClass(c.balance)}`}>{fmtCurrency(c.balance)}</td>
+                    <td className="px-6 py-3 text-sm whitespace-nowrap">
+                      {c.last_statement_sent_at
+                        ? <span className="text-gray-700 dark:text-gray-300">{fmtSentDate(c.last_statement_sent_at)}</span>
+                        : <span className={c.overdue_balance > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-gray-400'}>jamais</span>}
+                    </td>
                     <td className="px-6 py-3 text-right">
                       <ChevronRight className="w-4 h-4 text-gray-400 inline" />
                     </td>
