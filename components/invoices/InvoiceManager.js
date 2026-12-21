@@ -9,9 +9,12 @@
  *              - Onglet "Rapports compta": ventes + paiements (PDF + envoi au comptable)
  *              - Onglet "Factures": pastille « Payée le … · Chèque #… » → fenêtre « Paiements »
  *                (date, mode, N° chèque/virement, note, factures réglées par le même paiement)
- * @version 2.10.1
- * @date 2026-12-05
+ *              - Onglet "Âge des comptes": sommaire par client + détail par facture (tranches Acomba)
+ * @version 2.11.0
+ * @date 2026-12-21
  * @changelog
+ *   2.11.0 - Onglet « Âge des comptes » (components/invoices/AgingReport.js): à côté de l'état de
+ *            compte, lecture seule, PDF/CSV sommaire et détails
  *   2.10.1 - Retrait des boutons redondants avec le clic sur la ligne (oeil « Voir » de l'onglet Factures, desktop + mobile)
  *   2.10.0 - Uniformisation des listes: clic sur la ligne = ouvrir (À facturer → fiche de facturation, Factures → la facture), via lib/utils/rowClick.js; N° BT/BL, pastille de paiement, PDF, Imprimer, Envoyer, État de compte et Supprimer gardent leur action
  *   2.9.2 - Fenêtre « Paiements »: poubelle visible seulement si settings.allow_payment_delete_from_invoices
@@ -68,11 +71,12 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { Receipt, FileText, Truck, DollarSign, RefreshCw, CheckCircle, Send, Clock, Download, Printer, Package, Search, X, Wallet, BarChart3 } from 'lucide-react';
+import { Receipt, FileText, Truck, DollarSign, RefreshCw, CheckCircle, Send, Clock, Download, Printer, Package, Search, X, Wallet, BarChart3, Hourglass } from 'lucide-react';
 import InvoiceEditor from './InvoiceEditor';
 import Toast from '../Toast';
 import StatementManager from './StatementManager';
 import AccountingReports from './AccountingReports';
+import AgingReport from './AgingReport';
 import InvoicePaymentsModal, { paymentSummary } from './InvoicePaymentsModal';
 import { ReferenceLink } from '../SplitView';
 import { rowClick, ROW_CLICK_CLASS } from '../../lib/utils/rowClick';
@@ -152,7 +156,7 @@ export default function InvoiceManager() {
   // Load data
   const fetchData = useCallback(async () => {
     // Les onglets "État de compte" et "Rapports compta" gèrent leur propre chargement
-    if (activeTab === 'statements' || activeTab === 'reports') {
+    if (activeTab === 'statements' || activeTab === 'reports' || activeTab === 'aging') {
       setLoading(false);
       return;
     }
@@ -649,6 +653,17 @@ export default function InvoiceManager() {
             <BarChart3 className="w-4 h-4" />
             Rapports compta
           </button>
+          <button
+            onClick={() => setActiveTab('aging')}
+            className={`min-h-[44px] px-4 py-2.5 rounded-lg font-medium text-sm transition-all flex items-center gap-2 ${
+              activeTab === 'aging'
+                ? 'bg-gradient-to-r from-emerald-500 to-teal-600 text-white shadow-md'
+                : 'bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 border border-gray-300 dark:border-gray-600 hover:bg-gray-50 dark:hover:bg-gray-700'
+            }`}
+          >
+            <Hourglass className="w-4 h-4" />
+            Âge des comptes
+          </button>
         </div>
 
         {/* Contenu */}
@@ -663,6 +678,9 @@ export default function InvoiceManager() {
           ) : activeTab === 'reports' ? (
             /* ===== ONGLET "RAPPORTS COMPTA" ===== */
             <AccountingReports settings={settings} />
+          ) : activeTab === 'aging' ? (
+            /* ===== ONGLET "ÂGE DES COMPTES" ===== */
+            <AgingReport />
           ) : activeTab === 'to_invoice' ? (
             /* ===== ONGLET "À FACTURER" ===== */
             loading ? (
