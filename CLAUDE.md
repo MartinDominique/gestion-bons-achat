@@ -1521,7 +1521,7 @@ CRON_SECRET                   # Auth pour cron jobs (Vercel l'envoie en Authoriz
       (voir item 41)
     - ~~**Plusieurs boîtiers par disposition**~~ ✅ COMPLÉTÉ (2026-12-22): panneau principal + panneau HMI, ou deux
       panneaux jumelés, dans la même disposition. `lib/panel/boxes.ts` (+ 22 tests), colonne `panel_layouts.boxes`
-      (migration `20261222_add_panel_layouts_boxes.sql`, **à appliquer**), `items[].box`, éditeur à cadres multiples
+      (migration `20261222_add_panel_layouts_boxes.sql`, **appliquée le 2026-12-22**), `items[].box`, éditeur à cadres multiples
       (`PanelEditor` v1.6.0, `PanelCanvas` v1.5.0, `EditorSidePanel` v1.7.0), import = un boîtier par unité de boîtier
       de la soumission, envoi à la soumission de tous les boîtiers retenus, PDF par boîtier. Détail: RECOMMANDATIONS.md
 

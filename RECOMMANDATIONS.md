@@ -3693,8 +3693,8 @@ des pièces: tout arrive dans « à placer » et on glisse chaque pièce sur le 
 boîtier: `lib/panel/layout.ts` ne change pas, `lib/panel/boxes.ts` fait la traduction repère commun ↔ boîtier.
 
 **Fichiers:**
-- [x] `supabase/migrations/20261222_add_panel_layouts_boxes.sql` — colonne `boxes` (**à appliquer**; tant qu'elle manque,
-  la liste se charge sans les boîtiers supplémentaires et INSERT / PUT reculent avec un avertissement)
+- [x] `supabase/migrations/20261222_add_panel_layouts_boxes.sql` — colonne `boxes` (**appliquée** sur le projet Supabase
+  gestion-bons-achat le 2026-12-22; le code recule quand même sans la colonne, pour un autre environnement)
 - [x] `lib/panel/boxes.ts` + `boxes.test.ts` (22 tests) — cadres, repères, réaffectation, zone « à placer », titres
 - [x] `lib/panel/layout.ts` v1.4.0 — `LayoutItem.box`
 - [x] `lib/services/panel-layouts.js` v1.6.0 — `sanitizeBoxes`, `enclosureBoxesFromLines`, `pendingTargetFor`,
