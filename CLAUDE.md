@@ -544,6 +544,7 @@ const total = subtotal + tps + tvq;
 /api/reports/sales/send-email          → Envoi rapport de ventes PDF au comptable (CC bureau)
 /api/reports/payments                  → Rapport de paiements comptable (GET: mois/année/plage)
 /api/reports/payments/send-email       → Envoi rapport de paiements PDF au comptable (CC bureau)
+/api/reports/aging                     → Âge des comptes clients (GET ?as_of= &basis=invoice|due): sommaire par client payeur + détail par facture, lecture seule — calcul dans lib/services/aging-report.js
 /api/product-associations              → Items associés « As » (GET ?parent= / ?child= / ?codes=&mode=counts, POST création)
 /api/product-associations/[id]         → PUT (quantité par défaut, note) / DELETE lien associé
 /api/product-kits                      → Produits assemblés (kits): GET ?kit=CODE (composantes enrichies, coûtant total, assemblable) / ?component=CODE (kits qui l'utilisent) / POST ajout d'une composante
@@ -568,6 +569,10 @@ lib/services/pdf-common.js          → En-tête/footer PDF standardisé
 lib/services/client-signature.js    → Gestion signatures (BT + BL)
 lib/services/delivery-note-finalize.js → Finalisation d'un BL (stock, suivi BA, backorder, courriel) partagée signature / expédition sans signature
 lib/services/statement-data.js      → État de compte à une date donnée (as_of), partagé écran/PDF/courriel
+lib/services/aging-report.js        → Âge des comptes clients à une date (mêmes soldes que l'état de compte via invoiceBalanceAsOf(), client payeur, tranches) — tests: npm test
+lib/services/aging-pdf.js           → Âge des comptes: PDF sommaire (TOTAUX + %) et détail (une page par client), constructeurs purs client/serveur
+lib/utils/agingBuckets.js           → Âge des comptes: tranches (base date de facture = Acomba, ou échéance = relevé), pur, testé
+lib/utils/agingCsv.js               → Âge des comptes: CSV sommaire/détail (Excel fr-CA: « ; », virgule décimale, BOM), pur, testé
 lib/services/daily-purchase-report.js → Rapport quotidien des achats (HTML courriel Gmail mobile + desktop, alertes 🔴/🟠 en texte, date du Québec) — tests: npm test
 lib/services/billing-group.js       → Compte payeur commun: fiches client regroupées pour l'état de compte (loadBillingMap)
 lib/services/statistics-data.js     → Statistiques opérationnelles: revenu/coût par BT/BL (facture liée si elle existe, sinon estimation M.O. + déplacements + matériaux), coûtant par code, soumissions à part
@@ -634,6 +639,7 @@ components/invoices/InvoiceReferencePanel.js  → Panneau lecture seule BA/Soumi
 components/invoices/InvoiceProductSearch.js   → Recherche d'article (tolérante) pour ajouter un matériau à la facture / au détail du forfait
 components/invoices/InvoicePaymentsModal.js   → Fenêtre « Paiements » d'une facture (onglet Factures): date, mode, N° chèque/virement, note, factures réglées par le même paiement, suppression
 components/invoices/StatementHistory.js       → Section « Historique » de l'état de compte: relevés envoyés (quand, à qui, quoi, PDF) + tous les paiements reçus (factures payées comprises)
+components/invoices/AgingReport.js            → Onglet « Âge des comptes » (Facturation): date du rapport, base Date de facture / Échéance, sommaire par client (clic = détail), PDF/CSV
 components/invoices/AccountingReports.js      → Onglet Rapports compta (ventes + paiements, PDF + envoi comptable)
 components/notes/NotesManager.js              → Tableau de bord Notes (page d'ouverture, recherche, filtre, CRUD)
 components/notes/NoteCard.js                  → Carte note (couleur urgence, checkbox, badge projet cliquable)
@@ -1767,6 +1773,35 @@ CRON_SECRET                   # Auth pour cron jobs (Vercel l'envoie en Authoriz
       envoyer un relevé par un autre chemin sans écrire `statement_sends`. Les aperçus ne s'enregistrent pas
     - Non couvert: relevés envoyés avant le 2026-12-19 (aucune trace fiable); intérêts « chargés » restent une
       décision manuelle (case « Facturer les intérêts » à l'envoi), l'historique sert de preuve
+
+61. ~~**Rapport « Âge des comptes clients » (Facturation)**~~ - ✅ COMPLÉTÉ (2026-12-21)
+    - Besoin (Martin, cahier des charges rédigé par Claude Duet): remplacer le rapport Acomba « Âge des comptes de
+      clients (Facture) » — sommaire par client (Montant dû, Courant / 30 / 60 / 90 jours, TOTAUX + %), détail par
+      client (une ligne par facture ouverte). Lecture seule: aucune migration, aucune nouvelle table
+    - `lib/services/statement-data.js` v1.5.0 — `invoiceBalanceAsOf()` extrait (solde d'une facture à une date:
+      paiements + escompte ≤ date, crédit historique) et partagé → le rapport et l'état de compte donnent les MÊMES chiffres
+    - `lib/utils/agingBuckets.js` + tests — base **`invoice`** (défaut, comme Acomba: jours depuis la date de facture,
+      Courant 0-30, 30 j = 31-60, 60 j = 61-90, 90 j = 91+; un crédit est classé par son âge) ou **`due`** (comme
+      l'état de compte: jours de retard, Courant = non échu, 1-30, 31-60, 61-90, 90+; crédit au courant)
+    - `lib/services/aging-report.js` + tests (base simulée) — factures `sent`/`partial`/`paid` avec `invoice_date <= as_of`
+      (jamais les brouillons), soldes non nuls (crédits négatifs gardés), regroupement par **client payeur**
+      (`billing_parent_id`, nom `statement_name` sinon nom de la fiche), tri par solde décroissant, lecture paginée
+    - `app/api/reports/aging/route.js` (GET seule: `force-dynamic` + `revalidate = 0`, supabaseAdmin)
+    - `lib/services/aging-pdf.js` — jsPDF lettre, en-tête/pied `pdf-common`, montants « 1 234,56 $ »; sommaire +
+      détail (une page par client, saut de page entre chaque). `lib/utils/agingCsv.js` + tests — CSV Excel fr-CA
+    - `components/invoices/AgingReport.js` + `InvoiceManager.js` v2.11.0 — 5e onglet « Âge des comptes » à côté de
+      « État de compte »: date du rapport (défaut aujourd'hui, « Fin du mois dernier »), bascule Date de facture /
+      Échéance, bandeau par tranche avec %, tableau desktop / cartes tablette-cellulaire (clic sur la ligne = détail),
+      boutons « Imprimer / PDF sommaire », « Imprimer tous les détails », « CSV sommaire », « CSV détail », PDF d'un client
+    - Vérifié: `npm test` (150), `next build`, Playwright (1280 / 820 / 390, session et API simulées, 0 débordement,
+      5 téléchargements). Comparé à la main avec le rapport Acomba au 31 août 2026: mêmes tranches pour les factures
+      émises dans l'app (Château Pont-Rouge 2 560,78 à « 30 jours », Multi-Excel 4 478,30 au courant, Tapis Venture
+      1 558,56 au courant)
+    - **Règles:** tout solde « à une date » passe par `invoiceBalanceAsOf()` (jamais `amount_paid` ni `status` seuls);
+      les tranches viennent de `lib/utils/agingBuckets.js` (ne pas recoder dans un composant)
+    - **Reste (étape 2, à montrer avant de toucher au cron):** PDF sommaire + CSV détail en pièces jointes du courriel
+      de sauvegarde quotidien (`app/api/cron/backup/route.ts`), en mode « au mieux » (un raté du rapport ne doit
+      jamais faire échouer le backup)
 
 ### À faire (priorité utilisateur)
 6. **Statut soumissions** - Import partiel + changement auto "Acceptée" + ref croisée BA

@@ -3620,4 +3620,46 @@ nulle part (seul le PDF allait dans Storage, écrasé par un 2e envoi du même j
 
 ---
 
-*Document genere le 2026-02-05, mis a jour le 2026-12-19 par Claude AI*
+## Facturation — Rapport « Âge des comptes clients » ✅ COMPLETE (2026-12-21)
+
+**Demande (Martin, cahier des charges rédigé par Claude Duet):** un rapport « Âge des comptes clients » dans
+l'app, à côté des états de compte, comme le rapport Acomba « Âge des comptes de clients (Facture) » (PDF fourni
+comme gabarit de présentation). Lecture seule: aucune migration, aucun changement à la base.
+
+**Vérification de compatibilité (avant de coder):**
+- Le calcul existait déjà dans `lib/services/statement-data.js` (factures ≤ date, paiements ≤ date, crédits,
+  compte payeur). Le rapport s'appuie dessus (`invoiceBalanceAsOf()` extrait) → mêmes chiffres que l'état de compte.
+- Ajustements au devis: onglet dans **Facturation** (pas de « section Paiement »); statut `partial` inclus et
+  `draft` exclu; tranches par **date de facture** comme Acomba (défaut) avec une bascule **échéance** comme l'état de
+  compte; PDF en jsPDF (norme de l'app) plutôt que `window.print`; CSV au format Excel fr-CA.
+- Base de production: aucune facture payée hors du module de paiements → `amount_paid` n'est pas nécessaire.
+  Comparaison au 31 août 2026 avec le rapport Acomba: mêmes tranches pour tout ce qui a été facturé dans l'app.
+
+**Implémentation:**
+- [x] `lib/services/statement-data.js` v1.5.0 — `invoiceBalanceAsOf()` (source unique du solde à une date)
+- [x] `lib/utils/agingBuckets.js` + `agingBuckets.test.js` (8 tests) — tranches `invoice` / `due`
+- [x] `lib/utils/agingCsv.js` + `agingCsv.test.js` (6 tests) — CSV sommaire / détail
+- [x] `lib/services/aging-report.js` + `aging-report.test.js` (3 tests, base simulée, égalité avec `buildStatement()`)
+- [x] `lib/services/aging-pdf.js` — PDF sommaire (TOTAUX + %) et détail (une page par client)
+- [x] `app/api/reports/aging/route.js` — GET `?as_of=&basis=`
+- [x] `components/invoices/AgingReport.js` — écran (desktop tableau / tablette-cellulaire cartes, 44 px, mode sombre)
+- [x] `components/invoices/InvoiceManager.js` v2.11.0 — 5e onglet « Âge des comptes »
+- [x] CLAUDE.md (API, services, composants, roadmap item 61)
+
+**Décisions:**
+- Défaut **« Date de facture »** (présentation Acomba que Martin connaît); « Échéance » reproduit l'aging de
+  l'état de compte (5 tranches). Le libellé des colonnes suit la base choisie.
+- Un crédit (facture négative) reste dans le rapport et réduit le montant dû; classé par son âge en base facture
+  (comme Acomba), au courant en base échéance (comme l'état de compte).
+- Nom affiché = `statement_name` sinon nom de la fiche (comme l'état de compte), jamais `company` en premier.
+- CSV: séparateur « ; », virgule décimale, sans symbole $ (nombres lisibles par Excel en français), BOM UTF-8.
+
+**Étape 2 (en attente de l'accord de Martin):** PDF sommaire + CSV détail joints au courriel de sauvegarde
+quotidien, en mode « au mieux » (un raté du rapport n'annule jamais le backup). Changement à montrer avant de
+toucher `app/api/cron/backup/route.ts`.
+
+**Vérifié:** `npm test` (150 tests), `next build`, Playwright 1280 / 820 / 390 (0 débordement, 5 téléchargements).
+
+---
+
+*Document genere le 2026-02-05, mis a jour le 2026-12-21 par Claude AI*
