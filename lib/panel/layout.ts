@@ -15,9 +15,10 @@
  *              - Orientation: boîtier debout ou couché sur le côté, bord de la charnière
  *              Toutes les mesures sont en millimètres. L'origine (0, 0) est le coin
  *              HAUT-GAUCHE du fond de panneau, tel qu'installé; y augmente vers le bas.
- * @version 1.3.0
- * @date 2026-12-02
+ * @version 1.4.0
+ * @date 2026-12-22
  * @changelog
+ *   1.4.0 - LayoutItem.box: boîtier de la pièce (plusieurs boîtiers par disposition, voir boxes.ts)
  *   1.3.0 - keepOnPlate(): la disposition reste d'un bloc sur le fond quand on change de boîtier;
  *           boîtier à 2 portes: doorSeam(), seamOnPlate(), twoDoorText(), pièce à cheval sur la séparation
  *   1.2.0 - LayoutItem.shape ('round': bouton, voyant, arrêt d'urgence)
@@ -60,6 +61,8 @@ export interface LayoutItem {
   rear?: number | null;
   /** 'round' = dessinée ronde (bouton, voyant); les conflits utilisent le carré qui l'entoure */
   shape?: 'rect' | 'round' | null;
+  /** Boîtier de la pièce (id dans panel_layouts.boxes); absent = premier boîtier (voir boxes.ts) */
+  box?: string | null;
 }
 
 export interface Box { x: number; y: number; w: number; h: number }

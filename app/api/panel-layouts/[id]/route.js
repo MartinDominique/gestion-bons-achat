@@ -7,9 +7,10 @@
  *                         porte `version` et qu'elle ne correspond plus à celle en base
  *                         (disposition modifiée sur un autre appareil) → 409, rien n'est écrit
  *              - DELETE → supprime la disposition (confirmation faite à l'écran)
- * @version 1.2.0
- * @date 2026-12-02
+ * @version 1.3.0
+ * @date 2026-12-22
  * @changelog
+ *   1.3.0 - Champ boxes (plusieurs boîtiers); si la colonne n'existe pas encore, le reste est enregistré + avertissement
  *   1.2.0 - Champ door_count (boîtier à 2 portes); si la colonne n'existe pas encore, le reste est
  *           enregistré quand même + avertissement
  *   1.1.0 - Passage à « approuvé »: une copie est gardée dans panel_layout_versions (historique)
@@ -80,6 +81,14 @@ export async function PUT(request, { params }) {
       ({ data, error } = await write(rest));
       if (!error && door_count === 2) {
         warning = 'L\'option « 2 portes » n\'a pas pu être enregistrée: la migration 20261202_add_panel_layouts_door_count.sql n\'est pas encore appliquée.';
+      }
+    }
+    // Colonne boxes absente (migration 20261222 pas encore passée): on enregistre le reste
+    if (error && Object.prototype.hasOwnProperty.call(fields, 'boxes') && /boxes/.test(error.message || '')) {
+      const { boxes, ...rest } = fields;
+      ({ data, error } = await write(rest));
+      if (!error && Array.isArray(boxes) && boxes.length > 0) {
+        warning = 'Les boîtiers supplémentaires n\'ont pas pu être enregistrés: la migration 20261222_add_panel_layouts_boxes.sql n\'est pas encore appliquée.';
       }
     }
     if (error) throw error;
