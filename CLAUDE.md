@@ -559,7 +559,7 @@ const total = subtotal + tps + tvq;
 /api/panel-specs/photo                 → Panneau virtuel: 2 photos par fiche (POST multipart / DELETE), bucket privé panel-photos
 /api/health                            → Ping base de données (ok/slow/down + latence) — voyant BD de la navigation
 /api/send-daily-report                 → Rapport quotidien des AF en cours par courriel (cron Vercel 8 h, GET/POST) — gabarit dans lib/services/daily-purchase-report.js
-/api/cron/backup                       → Backup quotidien
+/api/cron/backup                       → Backup quotidien (+ Âge des comptes clients en pièces jointes PDF/CSV, au mieux)
 ```
 
 ### Services Importants
@@ -1799,9 +1799,12 @@ CRON_SECRET                   # Auth pour cron jobs (Vercel l'envoie en Authoriz
       1 558,56 au courant)
     - **Règles:** tout solde « à une date » passe par `invoiceBalanceAsOf()` (jamais `amount_paid` ni `status` seuls);
       les tranches viennent de `lib/utils/agingBuckets.js` (ne pas recoder dans un composant)
-    - **Reste (étape 2, à montrer avant de toucher au cron):** PDF sommaire + CSV détail en pièces jointes du courriel
-      de sauvegarde quotidien (`app/api/cron/backup/route.ts`), en mode « au mieux » (un raté du rapport ne doit
-      jamais faire échouer le backup)
+    - **Étape 2 (2026-12-21, après accord de Martin):** `app/api/cron/backup/route.ts` v3.9.0 — le courriel de
+      sauvegarde quotidien joint aussi `age-des-comptes-<date>.pdf` (sommaire) et `age-des-comptes-details-<date>.csv`
+      (une ligne par facture ouverte), à la date du backup, base date de facture, mêmes destinataires. Mode « au
+      mieux » (`buildAgingAttachments()`): si le rapport échoue, le courriel dit « Âge des comptes: non joint (raison) »
+      et le backup reste un succès. **Règle:** rien de ce qui est ajouté au courriel de backup ne doit pouvoir le faire
+      échouer; le JSON compressé reste la seule pièce jointe obligatoire
 
 ### À faire (priorité utilisateur)
 6. **Statut soumissions** - Import partiel + changement auto "Acceptée" + ref croisée BA

@@ -13,9 +13,14 @@
  *              - Une table en erreur ou incomplète ⇒ courriel « INCOMPLET » + HTTP 500 (le workflow
  *                GitHub passe au rouge au lieu d'un faux « succès »)
  *              - Tri par created_at avec repli automatique pour les tables sans cette colonne (ex: settings)
- * @version 3.8.0
- * @date 2026-12-19
+ *              - Pièces jointes « Âge des comptes clients » (PDF sommaire + CSV détail à la date du
+ *                backup) ajoutées au même courriel, en mode « au mieux » : un raté du rapport est
+ *                signalé dans le courriel mais ne fait JAMAIS échouer le backup
+ * @version 3.9.0
+ * @date 2026-12-21
  * @changelog
+ *   3.9.0 - Âge des comptes clients joint au courriel (PDF sommaire + CSV détail, lib/services/aging-report.js),
+ *           au mieux: jamais bloquant pour le backup
  *   3.8.0 - Table `statement_sends` ajoutée (état de compte: historique des relevés envoyés)
  *   3.7.0 - Table `product_kit_components` ajoutée (produits assemblés: composantes des kits)
  *   3.6.1 - Client Supabase créé avec `fetch` sans cache (lib/supabaseFetch.js): Next.js 14 pouvait servir ses lectures depuis le Data Cache figé
@@ -42,6 +47,11 @@ import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { noStoreFetch } from '../../../../lib/supabaseFetch';
 import { Resend } from 'resend';
 import pako from 'pako';
+// Âge des comptes clients (modules CommonJS partagés avec l'onglet Facturation)
+const { buildAgingReport } = require('../../../../lib/services/aging-report');
+const { buildAgingSummaryDoc, money } = require('../../../../lib/services/aging-pdf');
+const { detailCsv } = require('../../../../lib/utils/agingCsv');
+const { getServerLogo } = require('../../../../lib/services/report-email');
 
 // Vercel: durée maximale de la fonction (Fluid compute). Le workflow attend jusqu'à 7 min.
 export const maxDuration = 300;
@@ -200,6 +210,30 @@ async function runPool<T>(items: T[], limit: number, worker: (item: T) => Promis
   await Promise.all(runners);
 }
 
+/**
+ * Âge des comptes clients à la date du backup: PDF sommaire + CSV détail (base date de facture).
+ * « Au mieux »: toute erreur est renvoyée dans `note` au lieu d'être lancée, pour ne jamais
+ * faire échouer le backup à cause du rapport.
+ */
+async function buildAgingAttachments(supabase: SupabaseClient, backupDate: string) {
+  try {
+    const report = await buildAgingReport(supabase, {});
+    const doc = buildAgingSummaryDoc(report, getServerLogo());
+    const pdf = Buffer.from(doc.output('arraybuffer')).toString('base64');
+    const csv = Buffer.from(detailCsv(report), 'utf8').toString('base64');
+    return {
+      attachments: [
+        { filename: `age-des-comptes-${backupDate}.pdf`, content: pdf },
+        { filename: `age-des-comptes-details-${backupDate}.csv`, content: csv },
+      ],
+      note: `Âge des comptes au ${report.as_of}: ${report.totals.client_count} client(s), ${report.totals.invoice_count} facture(s), montant dû ${money(report.totals.balance)} (PDF sommaire + CSV détail en pièces jointes).`,
+    };
+  } catch (error: any) {
+    console.error('Âge des comptes (backup) non généré:', error);
+    return { attachments: [] as { filename: string; content: string }[], note: `Âge des comptes: non joint (${error?.message || error}).` };
+  }
+}
+
 export async function GET(request: Request) {
   const startedAt = Date.now();
   try {
@@ -326,6 +360,9 @@ export async function GET(request: Request) {
       ? `⚠️ ATTENTION: ce backup est INCOMPLET. Tables en erreur ou partielles:\n  - ${problems.join('\n  - ')}\n\n`
       : '';
 
+    // Rapport Âge des comptes clients (au mieux: jamais bloquant pour le backup)
+    const aging = await buildAgingAttachments(supabase, backupDate);
+
     // Envoyer par email avec Resend (même incomplet: un backup partiel vaut mieux qu'aucun)
     const { error: emailError } = await resend.emails.send({
       from: 'Services TMT <noreply@servicestmt.ca>',
@@ -344,6 +381,8 @@ ${summary}
 
 Note: les PDF joints aux BA (purchase_orders.files) ne sont pas inclus (trop volumineux).
 
+${aging.note}
+
 Le fichier JSON compressé (gzip) est en pièce jointe.
 Pour décompresser: gunzip backup-services-tmt-${backupDate}.json.gz`,
       attachments: [
@@ -351,6 +390,7 @@ Pour décompresser: gunzip backup-services-tmt-${backupDate}.json.gz`,
           filename: `backup-services-tmt-${backupDate}.json.gz`,
           content: Buffer.from(compressed).toString('base64'),
         },
+        ...aging.attachments,
       ],
     });
 
