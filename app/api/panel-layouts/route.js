@@ -16,7 +16,7 @@
  * @version 1.1.0
  * @date 2026-12-22
  * @changelog
- *   1.1.0 - Plusieurs boîtiers: l'import crée un boîtier par boîtier complet de la soumission
+ *   1.1.0 - Plusieurs boîtiers: l'import crée un boîtier par boîtier complet de la soumission (la liste recule sans la colonne `boxes` tant que la migration manque)
  *   1.0.1 - Lecture des lignes de la soumission via linesFromSubmission() (partagé avec l'écran « Matériel »)
  *   1.0.0 - Version initiale (Panneau virtuel PR 2)
  */
@@ -54,13 +54,24 @@ export async function GET(request) {
     }
 
     const rows = [];
+    // Colonne boxes absente (migration 20261222 pas encore passée): la liste se charge quand même, sans les boîtiers supplémentaires
+    let cols = LAYOUT_LIST_COLS;
     for (let page = 0; ; page++) {
-      const { data, error } = await supabaseAdmin
+      let { data, error } = await supabaseAdmin
         .from('panel_layouts')
-        .select(LAYOUT_LIST_COLS)
+        .select(cols)
         .order('updated_at', { ascending: false })
         .order('id', { ascending: true })
         .range(page * 1000, page * 1000 + 999);
+      if (error && page === 0 && /boxes/.test(error.message || '')) {
+        cols = LAYOUT_LIST_COLS.replace(/,\s*boxes\b/, '');
+        ({ data, error } = await supabaseAdmin
+          .from('panel_layouts')
+          .select(cols)
+          .order('updated_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(0, 999));
+      }
       if (error) throw error;
       rows.push(...(data || []));
       if (!data || data.length < 1000) break;

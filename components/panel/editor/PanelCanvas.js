@@ -13,10 +13,15 @@
  *                bouton du milieu / clic droit / Espace + glisser à la souris
  *              - Survol: N° de pièce, description, dimensions, source, note
  *              - Les pièces hors du fond (zone « à placer ») sont affichées en plus pâle
- *              Le composant ne modifie rien lui-même: il appelle onMove / onSelect / onDropSpec.
- * @version 1.4.0
- * @date 2026-12-07
+ *              - PLUSIEURS CADRES (frames): un fond (ou une porte) par boîtier, côte à côte dans un
+ *                repère commun; les pièces arrivent déjà dans ce repère (toWorld). Le cadre actif est
+ *                souligné; l'écart entre deux boîtiers est coté; en vue Fond, l'extérieur du boîtier
+ *                est esquissé autour de chaque fond quand il y a plus d'un boîtier
+ *              Le composant ne modifie rien lui-même: il appelle onMove / onSelect / onDropSpec / onTapFrame.
+ * @version 1.5.0
+ * @date 2026-12-22
  * @changelog
+ *   1.5.0 - Plusieurs cadres (un par boîtier): frames[], cadre actif, cote de l'écart, extérieur esquissé; onTapFrame
  *   1.4.0 - Photo de FACE de la fiche dessinée sur la pièce (étirée à L × H, tournée avec la pièce, répétée par
  *           unité pour une pièce répétée); l'infobulle de survol montre la photo 3 FACES d'abord
  *   1.3.0 - Boîtier à 2 portes: trait de séparation des portes (seam) sur le fond et sur la porte
@@ -74,9 +79,13 @@ function rulerStep(scale, unit) {
   return steps.find((s) => s * scale >= 60) || steps[steps.length - 1];
 }
 
+/**
+ * frames: [{ id, x, y, w, h, title, sub, active, seam, ghost, outline, gap }] — un cadre par boîtier,
+ * dans le repère commun du plan (x, y = coin haut-gauche du fond ou de la porte).
+ */
 const PanelCanvas = forwardRef(function PanelCanvas({
-  items, plate, report, selectedIds, pendingIds, unit, snapMm, multiMode,
-  onSelect, onMove, onDropSpec, enclosureLabel, frameName = 'Fond', ghost = null, seam = null, photos = null,
+  items, frames, report, selectedIds, pendingIds, unit, snapMm, multiMode,
+  onSelect, onMove, onDropSpec, onTapFrame = null, photos = null,
 }, ref) {
   const wrapRef = useRef(null);
   const [size, setSize] = useState({ w: 0, h: 0 });
@@ -101,9 +110,14 @@ const PanelCanvas = forwardRef(function PanelCanvas({
     return () => ro.disconnect();
   }, []);
 
-  // ----- Ajuster la vue: fond + toutes les pièces (zone « à placer » comprise) -----
+  // ----- Ajuster la vue: tous les cadres + toutes les pièces (zone « à placer » comprise) -----
   const fit = useCallback(() => {
-    let x0 = 0; let y0 = 0; let x1 = plate.w; let y1 = plate.h;
+    let x0 = 0; let y0 = 0; let x1 = 0; let y1 = 0;
+    frames.forEach((f) => {
+      const r = f.outline || f;
+      x0 = Math.min(x0, r.x); y0 = Math.min(y0, r.y);
+      x1 = Math.max(x1, r.x + r.w); y1 = Math.max(y1, r.y + r.h);
+    });
     items.forEach((i) => {
       const b = hasClearance(i) ? clearanceBox(i) : itemBox(i);
       x0 = Math.min(x0, b.x); y0 = Math.min(y0, b.y);
@@ -118,7 +132,7 @@ const PanelCanvas = forwardRef(function PanelCanvas({
       tx: RULER + pad + (availW - (x1 - x0) * scale) / 2 - x0 * scale,
       ty: RULER + pad + (availH - (y1 - y0) * scale) / 2 - y0 * scale,
     });
-  }, [items, plate.w, plate.h, size.w, size.h]);
+  }, [items, frames, size.w, size.h]);
 
   useImperativeHandle(ref, () => ({
     fit,
@@ -135,6 +149,9 @@ const PanelCanvas = forwardRef(function PanelCanvas({
     fitted.current = true;
     fit();
   }, [size.w, fit]);
+
+  /** Cadre (boîtier) sous un point du plan, ou null. */
+  const frameAtPoint = (p) => frames.find((f) => p.x >= f.x && p.x <= f.x + f.w && p.y >= f.y && p.y <= f.y + f.h) || null;
 
   const toMm = useCallback((clientX, clientY) => {
     const rect = wrapRef.current.getBoundingClientRect();
@@ -192,7 +209,8 @@ const PanelCanvas = forwardRef(function PanelCanvas({
     const id = e.target.closest?.('[data-item]')?.getAttribute('data-item') || null;
     const wantsPan = e.button === 1 || e.button === 2 || spaceHeld.current;
     if (wantsPan || (!id && e.pointerType !== 'mouse')) {
-      gesture.current = { type: 'pan', sx: e.clientX, sy: e.clientY, tx: view.tx, ty: view.ty, moved: false, tapEmpty: !id };
+      const p = toMm(e.clientX, e.clientY);
+      gesture.current = { type: 'pan', sx: e.clientX, sy: e.clientY, tx: view.tx, ty: view.ty, moved: false, tapEmpty: !id, at: p };
       return;
     }
     if (id) {
@@ -212,6 +230,13 @@ const PanelCanvas = forwardRef(function PanelCanvas({
     }
     const p = toMm(e.clientX, e.clientY);
     gesture.current = { type: 'marquee', x0: p.x, y0: p.y, additive: e.shiftKey, moved: false };
+  };
+
+  /** Tap / clic dans le vide: le boîtier touché devient le boîtier actif. */
+  const tapFrame = (p) => {
+    if (!onTapFrame || frames.length < 2) return;
+    const f = frameAtPoint(p);
+    if (f) onTapFrame(f.id);
   };
 
   const onPointerMove = (e) => {
@@ -272,10 +297,12 @@ const PanelCanvas = forwardRef(function PanelCanvas({
         onSelect(g.additive ? [...new Set([...selectedIds, ...hit])] : hit);
       } else if (!g.additive) {
         onSelect([]);
+        tapFrame({ x: g.x0, y: g.y0 });
       }
       setMarquee(null);
     } else if (g.type === 'pan' && !g.moved && g.tapEmpty && !multiMode) {
       onSelect([]);
+      if (g.at) tapFrame(g.at);
     }
   };
 
@@ -327,9 +354,12 @@ const PanelCanvas = forwardRef(function PanelCanvas({
     >
       <svg width={size.w} height={size.h} className="block">
         <defs>
-          <pattern id="pv-grid" width="25" height="25" patternUnits="userSpaceOnUse">
-            <path d="M 25 0 L 0 0 0 25" fill="none" stroke="#b6bcc6" strokeWidth={px(0.6)} />
-          </pattern>
+          {/* Grille de 25 mm alignée sur le coin de chaque cadre */}
+          {frames.map((f) => (
+            <pattern key={f.id} id={`pv-grid-${f.id}`} width="25" height="25" patternUnits="userSpaceOnUse" patternTransform={`translate(${f.x} ${f.y})`}>
+              <path d="M 25 0 L 0 0 0 25" fill="none" stroke="#b6bcc6" strokeWidth={px(0.6)} />
+            </pattern>
+          ))}
           <pattern id="pv-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
             <rect width="6" height="6" fill="#d7dbe2" />
             <line x1="0" y1="0" x2="0" y2="6" stroke="#8b93a1" strokeWidth="1.6" />
@@ -341,50 +371,75 @@ const PanelCanvas = forwardRef(function PanelCanvas({
         </defs>
 
         <g transform={`translate(${tx} ${ty}) scale(${scale})`}>
-          {/* Fond de panneau */}
-          <rect x="0" y="0" width={plate.w} height={plate.h} fill={ghost ? '#dde1e8' : '#e8eaee'} />
-          <rect x="0" y="0" width={plate.w} height={plate.h} fill="url(#pv-grid)" />
-          <rect x="0" y="0" width={plate.w} height={plate.h} fill="none" stroke="#4b5563" strokeWidth={px(1.5)} />
-          <text x="0" y={-px(6)} fontSize={px(11)} className="fill-gray-700 dark:fill-gray-300">
-            {frameName} {formatLength(plate.w, unit)} × {formatLength(plate.h, unit)}{enclosureLabel ? ` — ${enclosureLabel}` : ''}
-          </text>
-
-          {/* Vue Porte: le fond de panneau et ses pièces, en filigrane derrière la porte */}
-          {ghost && (
-            <g pointerEvents="none">
-              <rect
-                x={ghost.x} y={ghost.y} width={ghost.w} height={ghost.h} fill="#eef0f3"
-                stroke="#6b7280" strokeWidth={px(1)} strokeDasharray={`${px(6)} ${px(4)}`}
-              />
-              {ghost.items.map((g) => {
-                const b = itemBox(g);
-                return (
+          {/* Un cadre par boîtier: fond (ou porte), grille, nom; extérieur esquissé; fond en filigrane derrière la porte; séparation des 2 portes */}
+          {frames.map((f, k) => {
+            const prev = k > 0 ? frames[k - 1] : null;
+            const left = f.outline || f;
+            const prevRight = prev ? ((prev.outline || prev).x + (prev.outline || prev).w) : null;
+            return (
+              <g key={f.id}>
+                {f.outline && (
                   <rect
-                    key={`g-${g.id}`} x={ghost.x + b.x} y={ghost.y + b.y} width={b.w} height={b.h}
-                    fill={g.kind === 'duct' || g.kind === 'rail' ? '#c9ced6' : '#9aa1ad'} opacity={g.kind === 'duct' || g.kind === 'rail' ? 0.35 : 0.5}
+                    x={f.outline.x} y={f.outline.y} width={f.outline.w} height={f.outline.h} rx={px(3)}
+                    fill="#cfd4dc" fillOpacity="0.35" stroke="#6b7280" strokeWidth={px(1)}
+                    strokeDasharray={f.outline.estimated ? `${px(5)} ${px(4)}` : undefined} pointerEvents="none"
                   />
-                );
-              })}
-              <text x={ghost.x + px(4)} y={ghost.y + px(13)} fontSize={px(10)} fill="#4b5563">Fond de panneau (derrière la porte)</text>
-            </g>
-          )}
-
-          {/* Boîtier à 2 portes: séparation des portes (trait plein sur la porte, pointillé sur le fond) */}
-          {seam && (
-            <g pointerEvents="none">
-              <line
-                x1={seam.vertical ? seam.pos : 0} y1={seam.vertical ? 0 : seam.pos}
-                x2={seam.vertical ? seam.pos : plate.w} y2={seam.vertical ? plate.h : seam.pos}
-                stroke="#0d9488" strokeWidth={px(ghost ? 3 : 2)} strokeDasharray={ghost ? undefined : `${px(10)} ${px(6)}`}
-              />
-              <text
-                x={seam.vertical ? seam.pos + px(5) : px(5)} y={seam.vertical ? plate.h - px(6) : seam.pos - px(5)}
-                fontSize={px(10)} fill="#0f766e"
-              >
-                Séparation des 2 portes
-              </text>
-            </g>
-          )}
+                )}
+                <rect x={f.x} y={f.y} width={f.w} height={f.h} fill={f.ghost ? '#dde1e8' : '#e8eaee'} />
+                <rect x={f.x} y={f.y} width={f.w} height={f.h} fill={`url(#pv-grid-${f.id})`} pointerEvents="none" />
+                <rect x={f.x} y={f.y} width={f.w} height={f.h} fill="none" stroke={f.active ? '#0d9488' : '#4b5563'} strokeWidth={px(f.active ? 2.5 : 1.5)} />
+                <text x={f.x} y={f.y - px(6)} fontSize={px(11)} className="fill-gray-700 dark:fill-gray-300" fontWeight={f.active ? 700 : 400}>
+                  {f.title}{f.sub ? ` ${f.sub}` : ''}
+                </text>
+                {/* Écart avec le boîtier précédent */}
+                {prev && prevRight != null && (
+                  <g pointerEvents="none">
+                    <line x1={prevRight} y1={f.y + f.h + px(14)} x2={left.x} y2={f.y + f.h + px(14)} stroke="#0f766e" strokeWidth={px(1)} />
+                    <line x1={prevRight} y1={f.y + f.h + px(10)} x2={prevRight} y2={f.y + f.h + px(18)} stroke="#0f766e" strokeWidth={px(1)} />
+                    <line x1={left.x} y1={f.y + f.h + px(10)} x2={left.x} y2={f.y + f.h + px(18)} stroke="#0f766e" strokeWidth={px(1)} />
+                    <text x={(prevRight + left.x) / 2} y={f.y + f.h + px(28)} fontSize={px(10)} textAnchor="middle" fill="#0f766e">
+                      {f.gap > 0 ? `écart ${formatLength(f.gap, unit)}` : 'jumelés'}
+                    </text>
+                  </g>
+                )}
+                {/* Vue Porte: le fond de panneau et ses pièces, en filigrane derrière la porte */}
+                {f.ghost && (
+                  <g pointerEvents="none">
+                    <rect
+                      x={f.ghost.x} y={f.ghost.y} width={f.ghost.w} height={f.ghost.h} fill="#eef0f3"
+                      stroke="#6b7280" strokeWidth={px(1)} strokeDasharray={`${px(6)} ${px(4)}`}
+                    />
+                    {f.ghost.items.map((g) => {
+                      const b = itemBox(g);
+                      return (
+                        <rect
+                          key={`g-${g.id}`} x={f.ghost.x + b.x} y={f.ghost.y + b.y} width={b.w} height={b.h}
+                          fill={g.kind === 'duct' || g.kind === 'rail' ? '#c9ced6' : '#9aa1ad'} opacity={g.kind === 'duct' || g.kind === 'rail' ? 0.35 : 0.5}
+                        />
+                      );
+                    })}
+                    <text x={f.ghost.x + px(4)} y={f.ghost.y + px(13)} fontSize={px(10)} fill="#4b5563">Fond de panneau (derrière la porte)</text>
+                  </g>
+                )}
+                {/* Boîtier à 2 portes: séparation des portes (trait plein sur la porte, pointillé sur le fond) */}
+                {f.seam && (
+                  <g pointerEvents="none">
+                    <line
+                      x1={f.x + (f.seam.vertical ? f.seam.pos : 0)} y1={f.y + (f.seam.vertical ? 0 : f.seam.pos)}
+                      x2={f.x + (f.seam.vertical ? f.seam.pos : f.w)} y2={f.y + (f.seam.vertical ? f.h : f.seam.pos)}
+                      stroke="#0d9488" strokeWidth={px(f.ghost ? 3 : 2)} strokeDasharray={f.ghost ? undefined : `${px(10)} ${px(6)}`}
+                    />
+                    <text
+                      x={f.x + (f.seam.vertical ? f.seam.pos + px(5) : px(5))} y={f.y + (f.seam.vertical ? f.h - px(6) : f.seam.pos - px(5))}
+                      fontSize={px(10)} fill="#0f766e"
+                    >
+                      Séparation des 2 portes
+                    </text>
+                  </g>
+                )}
+              </g>
+            );
+          })}
 
           {/* Dégagements (pointillé) */}
           {sorted.filter((i) => isPiece(i) && hasClearance(i)).map((i) => {

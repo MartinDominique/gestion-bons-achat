@@ -4,18 +4,25 @@
  *              aucun défilement de page; seul le panneau de droite défile).
  *              - Charge la disposition (/api/panel-layouts/[id]) et la bibliothèque des
  *                fiches actives (/api/panel-specs?mode=library)
+ *              - PLUSIEURS BOÎTIERS côte à côte (panneau principal + panneau HMI, panneaux
+ *                jumelés): chaque boîtier a son fond, sa porte, son orientation, son boîtier
+ *                retenu; les pièces se glissent d'un fond à l'autre; les calculs (conflits, fond
+ *                requis, profondeur, chaleur, boîtiers suggérés) se font boîtier par boîtier
+ *                (lib/panel/boxes.ts). Un seul boîtier: l'éditeur est identique à avant
  *              - État des pièces + historique annuler / rétablir (Ctrl+Z / Ctrl+Y)
  *              - Sauvegarde automatique (1,5 s après le dernier changement) + indicateur;
  *                avertit avant de quitter si un changement n'est pas encore enregistré
  *              - Raccourcis: flèches 1 mm (Maj: 10 mm), Suppr, Ctrl+D dupliquer, R pivoter,
  *                Ctrl+A tout sélectionner, Échap désélectionner
- *              - Une pièce qui ne touche pas le fond est « à placer »: elle ne compte ni
- *                dans les conflits ni dans le calcul du boîtier
- *              - Tous les calculs viennent de lib/panel/layout.ts (module pur, testé)
+ *              - Une pièce qui ne touche aucun fond est « à placer » (zone à droite du DERNIER
+ *                boîtier): elle ne compte ni dans les conflits ni dans le calcul du boîtier
+ *              - Tous les calculs viennent de lib/panel/layout.ts et boxes.ts (modules purs, testés)
  *              Desktop d'abord; utilisable au doigt sur tablette (glisser, pincer).
- * @version 1.5.0
- * @date 2026-12-07
+ * @version 1.6.0
+ * @date 2026-12-22
  * @changelog
+ *   1.6.0 - Plusieurs boîtiers par disposition: boîtier actif, calculs par boîtier, pièce réaffectée au boîtier
+ *           où on la dépose, « + Boîtier » / « Retirer », zone « à placer » qui suit le dernier boîtier
  *   1.5.0 - Photos de face des fiches dessinées sur le plan (bouton « Photos » pour revenir aux rectangles, choix
  *           gardé dans le navigateur); bibliothèque relue aux 45 min (URL de photos valides 1 h)
  *   1.4.0 - Changement de boîtier / de fond: la disposition reste D'UN BLOC sur le nouveau fond (glissée au
@@ -46,8 +53,12 @@ import {
   findConflicts, requiredPlate, requiredDepth, heatLoad, suggestEnclosures, fitPlate, snapToRail,
   alignItems, distributeItems, itemBox, overlaps, snap,
   doorGeometry, findDoorConflicts, doorRearDepth, enclosureAsInstalled, isLaidDown,
-  boundingBox, keepOnPlate, doorSeam, seamOnPlate,
+  boundingBox, keepOnPlate,
 } from '../../../lib/panel/layout';
+import {
+  MAIN_BOX, MAX_BOXES, boxesOf, boxIdOf, patchForBox, boxFrames, frameOf, lastFrame, frameAt, toWorld, originFor,
+  reassignByPosition, pendingIdsOf, pendingStrip, movePendingToFrame, newBox, newBoxId, boxTitle,
+} from '../../../lib/panel/boxes';
 import { itemFromSpec, doorItemFromSpec, isSpecPlaceable, isDoorSpec, newRail, newDuct, newFreePiece, newDoorPiece, newId } from '../../../lib/panel/items';
 import { formatLength } from '../../../lib/panel/specs';
 
@@ -55,9 +66,25 @@ const n = (v, fallback = 0) => {
   const x = typeof v === 'number' ? v : parseFloat(v);
   return Number.isFinite(x) ? x : fallback;
 };
+const r1 = (v) => Math.round(v * 10) / 10;
 const SAVE_DELAY = 1500;
 const HISTORY_MAX = 100;
 const isTyping = (t) => t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
+const withBox = (item, boxId) => ({ ...item, box: boxId === MAIN_BOX ? undefined : boxId });
+
+/** Fusionne les rapports de conflits de tous les boîtiers (messages préfixés s'il y a plus d'un boîtier). */
+function mergeReports(perBox, key) {
+  const bad = new Set();
+  const badClearance = new Set();
+  const messages = [];
+  perBox.forEach((b) => {
+    const rep = b[key];
+    rep.bad.forEach((id) => bad.add(id));
+    rep.badClearance.forEach((id) => badClearance.add(id));
+    rep.messages.forEach((m) => messages.push(perBox.length > 1 ? `${boxTitle(b.frame.box, b.frame.index)}: ${m}` : m));
+  });
+  return { bad, badClearance, messages, conflicts: perBox.flatMap((b) => b[key].conflicts) };
+}
 
 export default function PanelEditor({ layoutId }) {
   const [unit, setUnit] = usePanelUnit();
@@ -67,6 +94,7 @@ export default function PanelEditor({ layoutId }) {
   const [loadError, setLoadError] = useState('');
   const [selectedIds, setSelectedIds] = useState([]);
   const [multiMode, setMultiMode] = useState(false);
+  const [activeBoxId, setActiveBoxId] = useState(MAIN_BOX); // boîtier dont le panneau de droite montre les réglages
   const [showPhotos, setShowPhotos] = useState(true); // photos de face sur le plan (choix gardé dans le navigateur)
   useEffect(() => {
     try { if (window.localStorage.getItem('panel-show-photos') === '0') setShowPhotos(false); } catch (e) { /* stockage indisponible */ }
@@ -145,7 +173,7 @@ export default function PanelEditor({ layoutId }) {
       const res = await fetch(`/api/panel-layouts/${layoutId}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...fields, items: its, version: versionRef.current }),
+        body: JSON.stringify({ ...fields, boxes: Array.isArray(fields.boxes) ? fields.boxes : [], items: its, version: versionRef.current }),
       });
       const json = await res.json();
       if (res.status === 409) {
@@ -234,13 +262,14 @@ export default function PanelEditor({ layoutId }) {
     to.current.push({ items: cur.items, layout: cur.layout });
     lastTag.current = { tag: null, at: 0 };
     setItems(snapshot.items);
-    // Seuls le fond et le boîtier reviennent en arrière; le nom, les réglages et le statut restent
+    // Seuls les fonds et les boîtiers reviennent en arrière; le nom, les réglages et le statut restent
     setLayout({
       ...cur.layout,
       plate_width_mm: snapshot.layout.plate_width_mm,
       plate_height_mm: snapshot.layout.plate_height_mm,
       enclosure_code: snapshot.layout.enclosure_code,
       orientation: snapshot.layout.orientation,
+      boxes: snapshot.layout.boxes,
     });
     setSelectedIds((ids) => ids.filter((id) => snapshot.items.some((i) => i.id === id)));
     forceHistory((v) => v + 1);
@@ -250,10 +279,6 @@ export default function PanelEditor({ layoutId }) {
   const redo = () => restore(redoStack, undoStack);
 
   // ----- Dérivés -----
-  const plate = useMemo(
-    () => ({ w: n(layout?.plate_width_mm, 600), h: n(layout?.plate_height_mm, 600) }),
-    [layout?.plate_width_mm, layout?.plate_height_mm]
-  );
   // Photo de face par code produit (dessinée sur le plan)
   const frontPhotos = useMemo(() => {
     const map = {};
@@ -264,92 +289,104 @@ export default function PanelEditor({ layoutId }) {
   const plateItemsAll = useMemo(() => items.filter((i) => i.zone !== 'door'), [items]);
   const doorItemsAll = useMemo(() => items.filter((i) => i.zone === 'door'), [items]);
 
-  // Boîtier retenu, tel qu'installé (debout ou couché), et porte correspondante
-  const enclosure = useMemo(
-    () => library.find((s) => s.kind === 'enclosure' && s.product_code === layout?.enclosure_code) || null,
-    [library, layout?.enclosure_code]
+  // Boîtiers de la disposition, côte à côte, avec leur boîtier retenu tel qu'installé
+  const findEnclosure = useCallback(
+    (code) => library.find((s) => s.kind === 'enclosure' && s.product_code === code) || null,
+    [library]
   );
-  const installed = useMemo(
-    () => (enclosure ? enclosureAsInstalled(enclosure, layout?.orientation) : null),
-    [enclosure, layout?.orientation]
-  );
-  const door = useMemo(() => doorGeometry(plate, installed?.ext), [plate, installed]);
-  const seam = useMemo(() => doorSeam(door, layout?.door_count, layout?.orientation), [door, layout?.door_count, layout?.orientation]);
-  const plateSeam = useMemo(() => seamOnPlate(seam, door), [seam, door]);
-  const usableDepth = enclosure && n(enclosure.usable_depth_mm) > 0 ? n(enclosure.usable_depth_mm) : null;
+  const boxes = useMemo(() => boxesOf(layout), [layout]);
+  const frames = useMemo(() => boxFrames(boxes, findEnclosure), [boxes, findEnclosure]);
+  const activeFrame = frameOf(frames, activeBoxId) || frames[0];
+  useEffect(() => { if (!frameOf(frames, activeBoxId)) setActiveBoxId(MAIN_BOX); }, [frames, activeBoxId]);
 
-  const platePendingIds = useMemo(() => {
-    const plateBox = { x: 0, y: 0, w: plate.w, h: plate.h };
-    return plateItemsAll.filter((i) => !overlaps(itemBox(i), plateBox)).map((i) => i.id);
-  }, [plateItemsAll, plate]);
-  const doorPendingIds = useMemo(() => {
-    const doorBox = { x: 0, y: 0, w: door.w, h: door.h };
-    return doorItemsAll.filter((i) => !overlaps(itemBox(i), doorBox)).map((i) => i.id);
-  }, [doorItemsAll, door]);
-  const pendingIds = useMemo(() => [...platePendingIds, ...doorPendingIds], [platePendingIds, doorPendingIds]);
-
-  const placed = useMemo(() => {
-    const pending = new Set(platePendingIds);
-    return plateItemsAll.filter((i) => !pending.has(i.id));
-  }, [plateItemsAll, platePendingIds]);
-  const doorPlaced = useMemo(() => {
-    const pending = new Set(doorPendingIds);
-    return doorItemsAll.filter((i) => !pending.has(i.id));
-  }, [doorItemsAll, doorPendingIds]);
-
-  const report = useMemo(() => findConflicts(placed, plate), [placed, plate]);
-  const doorReport = useMemo(() => findDoorConflicts(doorPlaced, placed, door, usableDepth, seam), [doorPlaced, placed, door, usableDepth, seam]);
-  const result = useMemo(() => {
-    if (!layout) return null;
-    const need = requiredPlate(placed, n(layout.margin_mm, 15), n(layout.spare_percent));
-    const doorRear = Math.max(n(layout.door_rear_depth_mm), doorRearDepth(doorPlaced));
-    const depth = requiredDepth(placed, doorRear);
-    const heat = heatLoad(placed);
+  // Calculs boîtier par boîtier (conflits, fond requis, profondeur, chaleur, boîtiers suggérés)
+  const perBox = useMemo(() => {
     const enclosures = library.filter((s) => s.kind === 'enclosure');
-    const suggestions = need
-      ? suggestEnclosures(enclosures, need, depth, { w: n(layout.avail_width_mm), h: n(layout.avail_height_mm), d: n(layout.avail_depth_mm) })
-      : { fits: [], rejected: [], incomplete: enclosures.filter((e) => e.status === 'missing') };
-    return { need, depth, doorRear, heat, suggestions, enclosureCount: enclosures.length };
-  }, [placed, doorPlaced, layout, library]);
+    const space = layout ? { w: n(layout.avail_width_mm), h: n(layout.avail_height_mm), d: n(layout.avail_depth_mm) } : {};
+    return frames.map((frame) => {
+      const mine = items.filter((i) => boxIdOf(i) === frame.box.id);
+      const pending = new Set(pendingIdsOf(frame, mine));
+      const placed = mine.filter((i) => i.zone !== 'door' && !pending.has(i.id));
+      const doorPlaced = mine.filter((i) => i.zone === 'door' && !pending.has(i.id));
+      const report = findConflicts(placed, frame.plate);
+      const doorReport = findDoorConflicts(doorPlaced, placed, frame.door, frame.usableDepth, frame.seam);
+      let result = null;
+      if (layout) {
+        const need = requiredPlate(placed, n(layout.margin_mm, 15), n(layout.spare_percent));
+        const doorRear = Math.max(n(frame.box.door_rear_depth_mm), doorRearDepth(doorPlaced));
+        const depth = requiredDepth(placed, doorRear);
+        const heat = heatLoad(placed);
+        const suggestions = need
+          ? suggestEnclosures(enclosures, need, depth, space)
+          : { fits: [], rejected: [], incomplete: enclosures.filter((e) => e.status === 'missing') };
+        result = { need, depth, doorRear, heat, suggestions, enclosureCount: enclosures.length };
+      }
+      return {
+        frame, items: mine, placed, doorPlaced, report, doorReport, result,
+        pendingIds: [...pending],
+        platePendingIds: mine.filter((i) => i.zone !== 'door' && pending.has(i.id)).map((i) => i.id),
+        doorPendingIds: mine.filter((i) => i.zone === 'door' && pending.has(i.id)).map((i) => i.id),
+      };
+    });
+  }, [frames, items, layout, library]);
+  const active = perBox.find((b) => b.frame.box.id === activeFrame.box.id) || perBox[0];
+
+  // Vue d'ensemble: pièces « à placer » et conflits de tous les boîtiers
+  const platePendingIds = useMemo(() => perBox.flatMap((b) => b.platePendingIds), [perBox]);
+  const doorPendingIds = useMemo(() => perBox.flatMap((b) => b.doorPendingIds), [perBox]);
+  const pendingIds = useMemo(() => [...platePendingIds, ...doorPendingIds], [platePendingIds, doorPendingIds]);
+  const report = useMemo(() => mergeReports(perBox, 'report'), [perBox]);
+  const doorReport = useMemo(() => mergeReports(perBox, 'doorReport'), [perBox]);
+
+  // Boîtier actif (panneau de droite, bandeau « Fond requis »)
+  const { plate, door, enclosure, installed, usableDepth } = activeFrame;
+  const placed = active.placed;
+  const result = active.result;
 
   const viewRef = useRef(view);
   viewRef.current = view;
-  const doorRef = useRef(door);
-  doorRef.current = door;
-  const libraryRef = useRef(library);
-  libraryRef.current = library;
+  const framesRef = useRef(frames);
+  framesRef.current = frames;
+  const activeBoxRef = useRef(activeBoxId);
+  activeBoxRef.current = activeFrame.box.id;
+  const findEnclosureRef = useRef(findEnclosure);
+  findEnclosureRef.current = findEnclosure;
 
   // ----- Actions sur les pièces -----
   /**
-   * Change la taille du fond (et, au besoin, le boîtier / l'orientation).
-   * - La DISPOSITION (tout ce qui est placé sur le fond) reste d'un bloc: si elle ne tient plus à
-   *   sa place sur le nouveau fond, on la glisse juste assez; les pièces ne bougent jamais entre elles.
+   * Change la taille du fond d'UN boîtier (et, au besoin, son boîtier retenu / son orientation).
+   * - La DISPOSITION de ce boîtier (tout ce qui est placé sur son fond) reste d'un bloc: si elle ne tient
+   *   plus à sa place sur le nouveau fond, on la glisse juste assez; les pièces ne bougent jamais entre elles.
    * - Fond trop petit: le bloc est calé en haut à gauche et le reste dépasse. Une pièce complètement
    *   sortie reste dans le bloc (ejectedRef): elle revient sur le fond dès qu'il est assez grand.
    * - Les pièces « à placer » (jamais placées) restent à droite ou sous le fond, hors du bloc.
    * - La porte change avec le boîtier: les pièces de porte déjà placées restent devant les
    *   mêmes pièces du fond; celles « à placer » suivent le bord droit de la porte.
+   * Les pièces des autres boîtiers ne sont pas touchées.
    */
-  const setPlate = useCallback((w, h, extraLayout = {}, nextItems = null) => {
+  const setPlate = useCallback((w, h, extraBox = {}, nextItems = null, boxId = null) => {
     const cur = stateRef.current;
-    const oldW = n(cur.layout.plate_width_mm, 600);
-    const oldH = n(cur.layout.plate_height_mm, 600);
-    const nextLayout = { ...cur.layout, ...extraLayout };
-    const nextEnclosure = libraryRef.current.find((s) => s.kind === 'enclosure' && s.product_code === nextLayout.enclosure_code);
-    const oldDoor = doorRef.current;
-    const newDoor = doorGeometry({ w, h }, nextEnclosure ? enclosureAsInstalled(nextEnclosure, nextLayout.orientation).ext : null);
-    const r1 = (v) => Math.round(v * 10) / 10;
+    const id = boxId || activeBoxRef.current;
+    const oldFrame = frameOf(framesRef.current, id);
+    if (!oldFrame) return;
+    const oldW = oldFrame.plate.w;
+    const oldH = oldFrame.plate.h;
+    const nextBox = { ...oldFrame.box, ...extraBox };
+    const nextEnclosure = nextBox.enclosure_code ? findEnclosureRef.current(nextBox.enclosure_code) : null;
+    const oldDoor = oldFrame.door;
+    const newDoor = doorGeometry({ w, h }, nextEnclosure ? enclosureAsInstalled(nextEnclosure, nextBox.orientation).ext : null);
     const pending = pendingIdsRef.current;
     const ejected = ejectedRef.current;
     const source = nextItems || cur.items;
-    const inBlock = (i) => i.zone !== 'door' && (!pending.has(i.id) || ejected.has(i.id));
+    const mineId = (i) => boxIdOf(i) === id;
+    const inBlock = (i) => mineId(i) && i.zone !== 'door' && (!pending.has(i.id) || ejected.has(i.id));
     const bb = boundingBox(source.filter(inBlock));
     // « Ajuster le fond aux pièces » (nextItems) a déjà replacé le bloc
     const shift = bb && !nextItems ? keepOnPlate(bb, { w, h }) : { dx: 0, dy: 0 };
     // Zone « à placer »: suit le bord du fond, et reste à l'écart de ce qui dépasse
     const right = Math.max(w, bb ? bb.x1 + shift.dx : 0);
     const bottom = Math.max(h, bb ? bb.y1 + shift.dy : 0);
-    const loose = source.filter((i) => i.zone !== 'door' && !inBlock(i));
+    const loose = source.filter((i) => mineId(i) && i.zone !== 'door' && !inBlock(i));
     const atRight = loose.filter((i) => i.x >= oldW);
     const below = loose.filter((i) => i.x < oldW && i.y >= oldH);
     let pdx = w - oldW;
@@ -359,6 +396,7 @@ export default function PanelEditor({ layoutId }) {
     const rightIds = new Set(atRight.map((i) => i.id));
     const belowIds = new Set(below.map((i) => i.id));
     const moved = source.map((i) => {
+      if (!mineId(i)) return i;
       if (i.zone === 'door') {
         if (!pending.has(i.id)) return { ...i, x: r1(i.x + newDoor.plateX - oldDoor.plateX + shift.dx), y: r1(i.y + newDoor.plateY - oldDoor.plateY + shift.dy) };
         return i.x >= oldDoor.w ? { ...i, x: r1(i.x + newDoor.w - oldDoor.w) } : i;
@@ -370,16 +408,18 @@ export default function PanelEditor({ layoutId }) {
     });
     // Ce qui dépasse du nouveau fond: on s'en souvient, pour ne pas le confondre avec la zone « à placer »
     const plateBox = { x: 0, y: 0, w, h };
-    const out = new Set();
+    const out = new Set(ejected);
     let overflow = 0;
     moved.forEach((i) => {
+      if (!mineId(i)) return;
+      out.delete(i.id);
       if (!inBlock(i)) return;
       const b = itemBox(i);
       if (!overlaps(b, plateBox)) out.add(i.id);
       if (b.x < -0.05 || b.y < -0.05 || b.x + b.w > w + 0.05 || b.y + b.h > h + 0.05) overflow += 1;
     });
     ejectedRef.current = out;
-    change({ items: moved, layout: { plate_width_mm: w, plate_height_mm: h, ...extraLayout } }, 'plate');
+    change({ items: moved, layout: patchForBox(cur.layout, id, { plate_width_mm: w, plate_height_mm: h, ...extraBox }) }, 'plate');
     if (overflow > 0) {
       setNotice(`Ce fond est plus petit que ta disposition: ${overflow} pièce${overflow > 1 ? 's dépassent' : ' dépasse'}. `
         + 'Rien n\'est déplacé dans la disposition: reprends un boîtier plus grand (ou Ctrl+Z) et tout revient sur le fond.');
@@ -397,21 +437,30 @@ export default function PanelEditor({ layoutId }) {
     change({ items: stateRef.current.items.map((i) => (set.has(i.id) ? { ...i, ...(typeof patch === 'function' ? patch(i) : patch) } : i)) }, tag);
   }, [change]);
 
+  /** Aimantation au rail: seulement les rails du MÊME boîtier (les x / y sont dans le repère du boîtier). */
+  const railSnapped = (item, all) => {
+    const s = snapToRail(item, all.filter((x) => boxIdOf(x) === boxIdOf(item)));
+    return s ? { ...item, x: s.x, y: s.y } : item;
+  };
+
   const moveItems = useCallback((ids, dx, dy, { railSnap = true, tag = null } = {}) => {
     if (!dx && !dy) return;
     const set = new Set(ids);
     // Une pièce que l'utilisateur déplace lui-même n'est plus « sortie par un changement de boîtier »
     ids.forEach((id) => ejectedRef.current.delete(id));
     let next = stateRef.current.items.map((i) => (set.has(i.id)
-      ? { ...i, x: Math.round((i.x + dx) * 10) / 10, y: Math.round((i.y + dy) * 10) / 10 } : i));
-    if (railSnap) {
-      next = next.map((i) => {
-        if (!set.has(i.id)) return i;
-        const s = snapToRail(i, next);
-        return s ? { ...i, x: s.x, y: s.y } : i;
-      });
-    }
+      ? { ...i, x: r1(i.x + dx), y: r1(i.y + dy) } : i));
+    // Déposée sur un autre fond: la pièce change de boîtier (ses x / y suivent), sans bouger à l'écran
+    next = reassignByPosition(next, ids, framesRef.current);
+    if (railSnap) next = next.map((i) => (set.has(i.id) ? railSnapped(i, next) : i));
     change({ items: next }, tag);
+  }, [change]);
+
+  /** Envoie des pièces dans un autre boîtier (même position dans le repère de ce boîtier). */
+  const moveToBox = useCallback((ids, boxId) => {
+    const set = new Set(ids);
+    change({ items: stateRef.current.items.map((i) => (set.has(i.id) ? withBox(i, boxId) : i)) });
+    setActiveBoxId(boxId);
   }, [change]);
 
   const addItem = useCallback((item) => {
@@ -419,51 +468,51 @@ export default function PanelEditor({ layoutId }) {
     setSelectedIds([item.id]);
   }, [change]);
 
-  const dropPoint = () => {
-    const c = canvasRef.current?.viewCenter() || { x: 30, y: 30 };
-    const step = n(stateRef.current.layout?.snap_mm, 5);
-    return { x: snap(c.x, step), y: snap(c.y, step) };
+  /** Point de dépôt (repère commun) et boîtier visé: sous le point, sinon le boîtier actif. */
+  const dropTarget = (zone, x = null, y = null) => {
+    const c = x == null ? (canvasRef.current?.viewCenter() || { x: 30, y: 30 }) : { x, y };
+    const frame = frameAt(framesRef.current, zone, c) || frameOf(framesRef.current, activeBoxRef.current) || framesRef.current[0];
+    const o = originFor(frame, zone);
+    return { frame, local: { x: c.x - o.x, y: c.y - o.y } };
   };
 
   const addFromSpec = useCallback((spec, x, y, quantity) => {
-    const step0 = n(stateRef.current.layout?.snap_mm, 5);
+    const step = n(stateRef.current.layout?.snap_mm, 5);
     if (spec.mounting === 'door') {
-      // Pièce de porte: va sur la porte (au centre de la vue si on y est déjà, sinon au centre de la porte)
+      // Pièce de porte: va sur la porte du boîtier visé (au centre de la vue si on y est déjà, sinon au centre de la porte)
       const item = doorItemFromSpec(spec, { description: spec.description });
       const onDoor = viewRef.current === 'door';
-      const c = x != null && onDoor ? { x: x + item.w / 2, y: y + item.h / 2 }
-        : onDoor ? dropPoint() : { x: doorRef.current.w / 2, y: doorRef.current.h / 2 };
-      addItem({ ...item, x: snap(c.x - item.w / 2, step0), y: snap(c.y - item.h / 2, step0) });
+      const { frame, local } = onDoor ? dropTarget('door', x, y) : { frame: frameOf(framesRef.current, activeBoxRef.current) || framesRef.current[0], local: null };
+      const c = local
+        ? (x != null ? { x: local.x + item.w / 2, y: local.y + item.h / 2 } : local)
+        : { x: frame.door.w / 2, y: frame.door.h / 2 };
+      addItem(withBox({ ...item, x: snap(c.x - item.w / 2, step), y: snap(c.y - item.h / 2, step) }, frame.box.id));
+      setActiveBoxId(frame.box.id);
       setView('door');
       return;
     }
     if (viewRef.current === 'door') setView('plate');
-    const p = x == null ? dropPoint() : { x, y };
+    const { frame, local } = dropTarget('plate', x, y);
     const item = itemFromSpec(spec, { description: spec.description, quantity });
-    const step = n(stateRef.current.layout?.snap_mm, 5);
-    const placedItem = { ...item, x: snap(p.x - (x == null ? item.w / 2 : 0), step), y: snap(p.y - (x == null ? item.h / 2 : 0), step) };
-    const s = snapToRail(placedItem, stateRef.current.items);
-    addItem(s ? { ...placedItem, x: s.x, y: s.y } : placedItem);
+    const placedItem = withBox({ ...item, x: snap(local.x - (x == null ? item.w / 2 : 0), step), y: snap(local.y - (x == null ? item.h / 2 : 0), step) }, frame.box.id);
+    addItem(railSnapped(placedItem, stateRef.current.items));
+    setActiveBoxId(frame.box.id);
   }, [addItem]);
 
-  /** Ajoute `count` exemplaires d'une fiche dans la zone « à placer » (à droite du fond). */
+  /** Ajoute `count` exemplaires d'une fiche dans la zone « à placer » (à droite du dernier boîtier). */
   const addManyFromSpec = useCallback((spec, count, quantity) => {
     const cur = stateRef.current;
     const isDoor = spec.mounting === 'door';
-    const plateW = isDoor ? doorRef.current.w : n(cur.layout.plate_width_mm, 600);
-    const startY = cur.items
-      .filter((i) => (i.zone === 'door') === isDoor && pendingIdsRef.current.has(i.id) && i.x >= plateW)
-      .reduce((max, i) => Math.max(max, itemBox(i).y + itemBox(i).h + 20), 0);
-    const added = [];
-    let x = plateW + 40;
-    setView(isDoor ? 'door' : 'plate');
+    const last = lastFrame(framesRef.current);
+    const existing = cur.items.filter((i) => boxIdOf(i) === last.box.id && pendingIdsRef.current.has(i.id));
+    const made = [];
     for (let k = 0; k < Math.max(1, count); k++) {
-      const item = isDoor
+      made.push(isDoor
         ? doorItemFromSpec(spec, { description: spec.description })
-        : itemFromSpec(spec, { description: spec.description, quantity });
-      added.push({ ...item, x, y: startY });
-      x += item.w + 15;
+        : itemFromSpec(spec, { description: spec.description, quantity }));
     }
+    const added = pendingStrip(last, isDoor ? 'door' : 'plate', existing, made);
+    setView(isDoor ? 'door' : 'plate');
     change({ items: [...cur.items, ...added] });
     setSelectedIds(added.map((a) => a.id));
     setTimeout(() => canvasRef.current?.fit(), 150);
@@ -473,11 +522,11 @@ export default function PanelEditor({ layoutId }) {
    * Après l'écran « Matériel de la soumission »: met la zone « à placer » d'accord avec les fiches.
    * - Les pièces PAS ENCORE PLACÉES des codes modifiés sont refaites (nouvelles mesures);
    * - les pièces prêtes qui manquent (selon les quantités de la soumission) sont ajoutées,
-   *   à droite du fond ou de la porte;
+   *   à droite du fond ou de la porte du dernier boîtier;
    * - une pièce déjà placée sur le plan n'est jamais touchée.
    * Une seule étape d'annulation. Renvoie { added, removed }.
    */
-  const syncFromMaterials = useCallback(({ rows, report, changedCodes, addToPlan }) => {
+  const syncFromMaterials = useCallback(({ rows, report: rep, changedCodes, addToPlan }) => {
     const cur = stateRef.current;
     const pending = pendingIdsRef.current;
     const rebuild = new Set(changedCodes || []);
@@ -489,58 +538,53 @@ export default function PanelEditor({ layoutId }) {
       const key = `${i.zone === 'door' ? 'd' : 'p'}:${i.product_id}`;
       have[key] = (have[key] || 0) + 1;
     });
-    const strip = (isDoor) => {
-      const left = (isDoor ? doorRef.current.w : n(cur.layout.plate_width_mm, 600)) + 40;
-      const top = kept
-        .filter((i) => (i.zone === 'door') === isDoor && pending.has(i.id) && i.x >= left - 40)
-        .reduce((max, i) => Math.max(max, itemBox(i).y + itemBox(i).h + 20), 0);
-      return { left, x: left, y: top, rowH: 0 };
-    };
-    const strips = { p: strip(false), d: strip(true) };
-    const put = (key, item) => {
-      const st = strips[key];
-      if (st.x > st.left && st.x + item.w > st.left + 900) { st.x = st.left; st.y += st.rowH + 20; st.rowH = 0; }
-      const at = { ...item, x: st.x, y: st.y };
-      st.x += item.w + 15;
-      st.rowH = Math.max(st.rowH, item.h);
-      return at;
-    };
-    const added = [];
+    const last = lastFrame(framesRef.current);
+    const existing = kept.filter((i) => boxIdOf(i) === last.box.id && pending.has(i.id));
+    const toAdd = { plate: [], door: [] };
     (rows || []).forEach((row) => {
       const spec = row.spec;
       if (!row.code || !spec) return;
       if (!addToPlan && !rebuild.has(row.code)) return;
-      const door = isDoorSpec(spec);
-      if (!door && !isSpecPlaceable(spec)) return;
-      const key = door ? 'd' : 'p';
-      const want = !door && spec.is_repeated ? 1 : Math.min(row.quantity, 60);
+      const isDoor = isDoorSpec(spec);
+      if (!isDoor && !isSpecPlaceable(spec)) return;
+      const key = isDoor ? 'd' : 'p';
+      const want = !isDoor && spec.is_repeated ? 1 : Math.min(row.quantity, 60);
       // Sans « déposer les pièces prêtes »: on ne refait que ce qu'on vient de retirer
       const missing = want - (have[`${key}:${row.code}`] || 0);
       for (let k = 0; k < missing; k++) {
-        const item = door
+        toAdd[isDoor ? 'door' : 'plate'].push(isDoor
           ? doorItemFromSpec(spec, { description: row.description })
-          : itemFromSpec(spec, { description: row.description, quantity: row.quantity });
-        added.push(put(key, item));
+          : itemFromSpec(spec, { description: row.description, quantity: row.quantity }));
       }
     });
+    const added = [
+      ...pendingStrip(last, 'plate', existing, toAdd.plate),
+      ...pendingStrip(last, 'door', existing, toAdd.door),
+    ];
     if (removedItems > 0 || added.length > 0) {
       change({ items: [...kept, ...added] });
       setSelectedIds(added.filter((a) => (a.zone === 'door') === (viewRef.current === 'door')).map((a) => a.id));
       setTimeout(() => canvasRef.current?.fit(), 150);
     }
-    if (report) setLayout((l) => (l ? { ...l, import_report: report } : l));
+    if (rep) setLayout((l) => (l ? { ...l, import_report: rep } : l));
     // Net: une pièce refaite avec ses nouvelles mesures ne compte ni comme ajoutée ni comme retirée
     const net = added.length - removedItems;
     return { added: Math.max(0, net), removed: Math.max(0, -net), refreshed: Math.min(added.length, removedItems) };
   }, [change]);
 
   const addBasic = useCallback((type) => {
-    const p = dropPoint();
-    if (type === 'rail') addItem(newRail(p.x - 150, p.y));
-    else if (type === 'duct-h') addItem(newDuct(p.x - 150, p.y, false));
-    else if (type === 'duct-v') addItem(newDuct(p.x, p.y - 150, true));
-    else if (type === 'door-free') addItem(newDoorPiece(p.x, p.y));
-    else addItem(newFreePiece(p.x, p.y));
+    const zone = type === 'door-free' ? 'door' : 'plate';
+    const { frame, local } = dropTarget(zone);
+    const step = n(stateRef.current.layout?.snap_mm, 5);
+    const p = { x: snap(local.x, step), y: snap(local.y, step) };
+    let item;
+    if (type === 'rail') item = newRail(p.x - 150, p.y);
+    else if (type === 'duct-h') item = newDuct(p.x - 150, p.y, false);
+    else if (type === 'duct-v') item = newDuct(p.x, p.y - 150, true);
+    else if (type === 'door-free') item = newDoorPiece(p.x, p.y);
+    else item = newFreePiece(p.x, p.y);
+    addItem(withBox(item, frame.box.id));
+    setActiveBoxId(frame.box.id);
   }, [addItem]);
 
   const removeSelected = useCallback(() => {
@@ -567,37 +611,108 @@ export default function PanelEditor({ layoutId }) {
   const selectedIdsRef = useRef([]);
   selectedIdsRef.current = selectedIds;
 
-  const align = (mode) => change({ items: alignItems(items, new Set(selectedIds), mode) });
-  const distribute = (axis) => change({ items: distributeItems(items, new Set(selectedIds), axis) });
+  /** Aligner / répartir: boîtier par boîtier (les x / y sont dans le repère de chaque boîtier). */
+  const perBoxEdit = (fn) => {
+    const sel = new Set(selectedIds);
+    let next = items;
+    frames.forEach((f) => {
+      const ids = new Set(items.filter((i) => sel.has(i.id) && boxIdOf(i) === f.box.id).map((i) => i.id));
+      if (ids.size > 0) next = fn(next, ids);
+    });
+    change({ items: next });
+  };
+  const align = (mode) => perBoxEdit((list, ids) => alignItems(list, ids, mode));
+  const distribute = (axis) => perBoxEdit((list, ids) => distributeItems(list, ids, axis));
 
   const fitPlateToItems = () => {
     const res = fitPlate(placed, n(layout.margin_mm, 15));
     if (!res) return;
     const byId = new Map(res.items.map((i) => [i.id, i]));
-    setPlate(res.plate.w, res.plate.h, {}, items.map((i) => byId.get(i.id) || i));
+    setPlate(res.plate.w, res.plate.h, {}, items.map((i) => byId.get(i.id) || i), activeFrame.box.id);
     setTimeout(() => canvasRef.current?.fit(), 50);
   };
 
   const chooseEnclosure = (fit) => {
     // Boîtier couché: on garde le côté déjà choisi (gauche / droit), sinon côté gauche par défaut
     const orientation = fit.orientation === 'landscape'
-      ? (layout.orientation === 'side_right' ? 'side_right' : 'side_left') : 'portrait';
-    setPlate(fit.plate.w, fit.plate.h, { enclosure_code: fit.enclosure.product_code, orientation });
+      ? (activeFrame.box.orientation === 'side_right' ? 'side_right' : 'side_left') : 'portrait';
+    setPlate(fit.plate.w, fit.plate.h, { enclosure_code: fit.enclosure.product_code, orientation }, null, activeFrame.box.id);
     setTimeout(() => canvasRef.current?.fit(), 50);
   };
 
   /** Debout ↔ couché: la largeur et la hauteur du fond permutent (les pièces restent droites). */
   const setOrientation = (orientation) => {
-    if (orientation === layout.orientation) return;
-    if (isLaidDown(orientation) !== isLaidDown(layout.orientation)) {
-      setPlate(plate.h, plate.w, { orientation });
+    const box = activeFrame.box;
+    if (orientation === box.orientation) return;
+    if (isLaidDown(orientation) !== isLaidDown(box.orientation)) {
+      setPlate(plate.h, plate.w, { orientation }, null, box.id);
       setTimeout(() => canvasRef.current?.fit(), 50);
     } else {
-      change({ layout: { orientation } });
+      change({ layout: patchForBox(layout, box.id, { orientation }) });
     }
   };
 
-  const clearEnclosure = () => change({ layout: { enclosure_code: null } });
+  const clearEnclosure = () => change({ layout: patchForBox(layout, activeFrame.box.id, { enclosure_code: null }) });
+
+  /** Réglage d'un boîtier (charnière, 2 portes, nom, écart, arrière de porte): sans étape d'annulation. */
+  const setBoxSetting = (boxId, patch, tag) => {
+    setLayout((l) => ({ ...l, ...patchForBox(l, boxId, patch) }));
+    lastTag.current = { tag: tag || null, at: Date.now() };
+    markDirty();
+  };
+
+  /**
+   * Ajoute un boîtier à droite (vide de 600 × 600, ou le boîtier d'une fiche, retenu d'emblée).
+   * Les pièces « à placer » suivent: elles passent à droite du nouveau dernier boîtier.
+   */
+  const addBox = (spec = null) => {
+    const cur = stateRef.current;
+    const extras = boxesOf(cur.layout).slice(1);
+    if (extras.length + 1 >= MAX_BOXES) { setNotice(`Au plus ${MAX_BOXES} boîtiers par disposition.`); return; }
+    const installedSpec = spec ? enclosureAsInstalled(spec, 'portrait') : null;
+    const box = newBox({
+      id: newBoxId(extras),
+      enclosure_code: spec ? spec.product_code : null,
+      plate_width_mm: installedSpec && installedSpec.plate.w > 0 ? installedSpec.plate.w : 600,
+      plate_height_mm: installedSpec && installedSpec.plate.h > 0 ? installedSpec.plate.h : 600,
+      gap_mm: 0,
+    });
+    const nextBoxes = [...extras, box];
+    const nextFrames = boxFrames(boxesOf({ ...cur.layout, boxes: nextBoxes }), findEnclosureRef.current);
+    const moved = movePendingToFrame(cur.items, pendingIdsRef.current, lastFrame(framesRef.current), lastFrame(nextFrames));
+    change({ items: moved, layout: { boxes: nextBoxes } });
+    setActiveBoxId(box.id);
+    setSelectedIds([]);
+    setTimeout(() => canvasRef.current?.fit(), 80);
+  };
+
+  /** Retire un boîtier supplémentaire: ses pièces vont dans la zone « à placer » (rien n'est supprimé). */
+  const removeBox = (boxId) => {
+    if (boxId === MAIN_BOX) return;
+    const cur = stateRef.current;
+    const frame = frameOf(framesRef.current, boxId);
+    if (!frame) return;
+    const mine = cur.items.filter((i) => boxIdOf(i) === boxId);
+    const title = boxTitle(frame.box, frame.index);
+    if (!window.confirm(mine.length > 0
+      ? `Retirer ${title} ? Ses ${mine.length} pièce${mine.length > 1 ? 's' : ''} iront dans la zone « à placer » (rien n'est supprimé).`
+      : `Retirer ${title} ?`)) return;
+    const nextBoxes = boxesOf(cur.layout).slice(1).filter((b) => b.id !== boxId);
+    const nextFrames = boxFrames(boxesOf({ ...cur.layout, boxes: nextBoxes }), findEnclosureRef.current);
+    const oldLast = lastFrame(framesRef.current);
+    const newLast = lastFrame(nextFrames);
+    let rest = cur.items.filter((i) => boxIdOf(i) !== boxId);
+    if (oldLast.box.id !== boxId) rest = movePendingToFrame(rest, pendingIdsRef.current, oldLast, newLast);
+    const existing = rest.filter((i) => boxIdOf(i) === newLast.box.id && pendingIdsRef.current.has(i.id));
+    const relocated = [
+      ...pendingStrip(newLast, 'plate', existing, mine.filter((i) => i.zone !== 'door')),
+      ...pendingStrip(newLast, 'door', existing, mine.filter((i) => i.zone === 'door')),
+    ];
+    change({ items: [...rest, ...relocated], layout: { boxes: nextBoxes } });
+    setActiveBoxId(MAIN_BOX);
+    setSelectedIds([]);
+    setTimeout(() => canvasRef.current?.fit(), 80);
+  };
 
   const toggleStatus = () => {
     const approved = layout.status === 'approved';
@@ -607,13 +722,14 @@ export default function PanelEditor({ layoutId }) {
     setSetting({ status: approved ? 'draft' : 'approved' }, 'status');
   };
 
-  /** Restaure une version (historique). Reste annulable pour le fond, les pièces, le boîtier et l'orientation. */
+  /** Restaure une version (historique). Reste annulable pour les fonds, les pièces, les boîtiers et l'orientation. */
   const restoreVersion = (snapshot) => {
-    const keep = ['plate_width_mm', 'plate_height_mm', 'enclosure_code', 'orientation', 'hinge_side', 'door_count', 'margin_mm', 'spare_percent',
+    const keep = ['plate_width_mm', 'plate_height_mm', 'enclosure_code', 'orientation', 'hinge_side', 'door_count', 'boxes', 'margin_mm', 'spare_percent',
       'door_rear_depth_mm', 'avail_width_mm', 'avail_height_mm', 'avail_depth_mm', 'delta_t', 'snap_mm', 'notes'];
-    const patch = {};
+    const patch = { boxes: [] };
     keep.forEach((k) => { if (Object.prototype.hasOwnProperty.call(snapshot, k)) patch[k] = snapshot[k]; });
     setSelectedIds([]);
+    setActiveBoxId(MAIN_BOX);
     change({ items: Array.isArray(snapshot.items) ? snapshot.items : [], layout: patch });
     setNotice('Version restaurée. Ctrl+Z pour revenir en arrière.');
     setTimeout(() => canvasRef.current?.fit(), 80);
@@ -625,8 +741,10 @@ export default function PanelEditor({ layoutId }) {
     try {
       const { generatePanelLayoutPDF } = await import('../PanelLayoutPDF');
       await generatePanelLayoutPDF({
-        layout: { ...layout, version: versionRef.current }, plateItems: placed, doorItems: doorPlaced,
-        pendingCount: pendingIds.length, plate, door, seam, plateSeam, result, report, doorReport, enclosure, installed, planFormat,
+        layout: { ...layout, version: versionRef.current },
+        boxes: perBox,
+        pendingCount: pendingIds.length,
+        planFormat,
       });
     } catch (e) {
       console.error('PDF disposition:', e);
@@ -692,6 +810,7 @@ export default function PanelEditor({ layoutId }) {
   }
 
   const inDoor = view === 'door';
+  const zone = inDoor ? 'door' : 'plate';
   const activeReport = inDoor ? doorReport : report;
   const activePending = inDoor ? doorPendingIds : platePendingIds;
   const conflictCount = report.messages.length + doorReport.messages.length;
@@ -699,8 +818,33 @@ export default function PanelEditor({ layoutId }) {
   const otherCount = conflictCount - activeCount;
   const switchView = (v) => { if (v !== view) { setSelectedIds([]); setView(v); } };
   const best = result?.suggestions.fits[0];
-  const retainedFits = !result?.need || result.suggestions.fits.some((f) => f.enclosure.product_code === layout.enclosure_code);
+  const retainedCode = activeFrame.box.enclosure_code;
+  const retainedFits = !result?.need || result.suggestions.fits.some((f) => f.enclosure.product_code === retainedCode);
+  const several = frames.length > 1;
   const iconBtn = 'min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-800 disabled:opacity-40';
+
+  // Cadres à dessiner (repère commun) pour la vue courante: fond ou porte de chaque boîtier
+  const canvasFrames = frames.map((f) => {
+    const o = originFor(f, zone);
+    const box = f.box;
+    const encLabel = box.enclosure_code ? `boîtier ${box.enclosure_code}${isLaidDown(box.orientation) ? ' (couché)' : ''}` : '';
+    const title = several ? boxTitle(box, f.index) : (inDoor ? (f.door.estimated ? 'Porte estimée (aucun boîtier retenu)' : 'Porte') : 'Fond');
+    const sub = inDoor
+      ? `${several ? (f.door.estimated ? 'porte estimée' : 'porte') : ''} ${formatLength(f.door.w, unit)} × ${formatLength(f.door.h, unit)}${encLabel ? ` — ${encLabel}` : ''}`.trim()
+      : `${several ? 'fond' : ''} ${formatLength(f.plate.w, unit)} × ${formatLength(f.plate.h, unit)}${encLabel ? ` — ${encLabel}` : ''}`.trim();
+    const mine = perBox.find((b) => b.frame.box.id === box.id);
+    return {
+      id: box.id, x: o.x, y: o.y,
+      w: inDoor ? f.door.w : f.plate.w, h: inDoor ? f.door.h : f.plate.h,
+      title, sub, active: several && box.id === activeFrame.box.id,
+      seam: inDoor ? f.seam : f.plateSeam,
+      // Vue Porte: le fond et ses pièces en filigrane derrière la porte. Vue Fond: l'extérieur du boîtier autour du fond
+      ghost: inDoor ? { items: mine ? mine.placed : [], x: o.x + f.door.plateX, y: o.y + f.door.plateY, w: f.plate.w, h: f.plate.h } : null,
+      outline: !inDoor && several ? { x: o.x - f.door.plateX, y: o.y - f.door.plateY, w: f.door.w, h: f.door.h, estimated: f.door.estimated } : null,
+      gap: f.index > 0 ? n(box.gap_mm) : null,
+    };
+  });
+  const worldItems = (inDoor ? doorItemsAll : plateItemsAll).map((i) => toWorld(i, frames));
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-white dark:bg-gray-900 text-gray-900 dark:text-gray-100" style={{ height: '100dvh' }}>
@@ -762,7 +906,7 @@ export default function PanelEditor({ layoutId }) {
         <UnitToggle unit={unit} onChange={setUnit} />
         <EditorDocumentMenu
           layout={layout} layoutId={layoutId} userId={userId} pdfBusy={pdfBusy}
-          canSendEnclosure={!!layout.submission_id && !!layout.enclosure_code}
+          canSendEnclosure={!!layout.submission_id && boxes.some((b) => !!b.enclosure_code)}
           onPdf={makePdf} onToggleStatus={toggleStatus} onRestore={restoreVersion} ensureSaved={ensureSaved}
         />
         <div className="w-36 text-xs flex items-center gap-1.5" aria-live="polite">
@@ -802,56 +946,67 @@ export default function PanelEditor({ layoutId }) {
             <PanelCanvas
               key={view}
               ref={canvasRef}
-              items={inDoor ? doorItemsAll : plateItemsAll}
-              plate={inDoor ? { w: door.w, h: door.h } : plate}
+              items={worldItems}
+              frames={canvasFrames}
               report={activeReport}
               selectedIds={selectedIds} pendingIds={activePending}
               unit={unit} snapMm={n(layout.snap_mm, 5)} multiMode={multiMode}
-              frameName={inDoor ? (door.estimated ? 'Porte estimée (aucun boîtier retenu)' : 'Porte') : 'Fond'}
-              ghost={inDoor ? { items: placed, x: door.plateX, y: door.plateY, w: plate.w, h: plate.h } : null}
-              seam={inDoor ? seam : plateSeam}
               photos={showPhotos ? frontPhotos : null}
-              enclosureLabel={layout.enclosure_code ? `boîtier ${layout.enclosure_code}${isLaidDown(layout.orientation) ? ' (couché)' : ''}` : ''}
               onSelect={setSelectedIds}
               onMove={(ids, dx, dy) => moveItems(ids, dx, dy)}
               onDropSpec={(code, x, y) => { const spec = library.find((s) => s.product_code === code); if (spec) addFromSpec(spec, x, y); }}
+              onTapFrame={(id) => { if (id) setActiveBoxId(id); }}
             />
           </div>
           <div
-            className={`flex-shrink-0 px-3 py-1.5 text-xs border-t overflow-x-auto whitespace-nowrap ${
+            className={`flex-shrink-0 px-3 py-1.5 text-xs border-t overflow-x-auto whitespace-nowrap flex items-center gap-3 ${
               activeCount ? 'bg-red-50 dark:bg-red-950/40 border-red-200 dark:border-red-900' : 'bg-gray-50 dark:bg-gray-800 border-gray-200 dark:border-gray-700'
             }`}
           >
+            {several && (
+              <span className="inline-flex items-center gap-1" role="group" aria-label="Boîtier actif">
+                {frames.map((f) => (
+                  <button
+                    key={f.box.id} type="button" onClick={() => setActiveBoxId(f.box.id)} aria-pressed={f.box.id === activeFrame.box.id}
+                    title={`${boxTitle(f.box, f.index)}: réglages dans le panneau de droite`}
+                    className={`min-h-[32px] px-2 rounded-md border text-xs font-medium ${f.box.id === activeFrame.box.id
+                      ? 'bg-teal-600 border-teal-600 text-white' : 'bg-white dark:bg-gray-900 border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200'}`}
+                  >
+                    {f.index + 1}{f.box.label ? ` ${f.box.label}` : ''}
+                  </button>
+                ))}
+              </span>
+            )}
             {activeCount ? (
               <span style={{ color: '#c8371e' }} className="font-medium">
                 {activeCount} conflit{activeCount > 1 ? 's' : ''}: {activeReport.messages.slice(0, 6).join(' · ')}{activeCount > 6 ? ' …' : ''}
               </span>
             ) : (
-              <span className="text-green-700 dark:text-green-400">Aucun conflit {inDoor ? 'sur la porte' : 'sur le fond'}.</span>
+              <span className="text-green-700 dark:text-green-400">Aucun conflit {inDoor ? (several ? 'sur les portes' : 'sur la porte') : (several ? 'sur les fonds' : 'sur le fond')}.</span>
             )}
             {otherCount > 0 && (
-              <button type="button" onClick={() => switchView(inDoor ? 'plate' : 'door')} className="ml-3 underline font-medium" style={{ color: '#c8371e' }}>
+              <button type="button" onClick={() => switchView(inDoor ? 'plate' : 'door')} className="underline font-medium" style={{ color: '#c8371e' }}>
                 {otherCount} conflit{otherCount > 1 ? 's' : ''} {inDoor ? 'sur le fond' : 'sur la porte'}
               </button>
             )}
-            {activePending.length > 0 && <span className="ml-3 text-gray-600 dark:text-gray-300">{activePending.length} à placer</span>}
+            {activePending.length > 0 && <span className="text-gray-600 dark:text-gray-300">{activePending.length} à placer</span>}
           </div>
         </div>
 
         {/* Panneau de droite */}
         {panelOpen && (
           <div className="flex-shrink-0 w-full md:w-[360px] xl:w-[400px] h-[45%] md:h-auto border-t md:border-t-0 md:border-l border-gray-200 dark:border-gray-700 flex flex-col min-h-0">
-            {/* Résultat toujours visible */}
+            {/* Résultat toujours visible (boîtier actif) */}
             <div className="flex-shrink-0 px-3 py-2 bg-teal-50 dark:bg-teal-950/40 border-b border-teal-200 dark:border-teal-900 text-xs grid grid-cols-3 gap-2">
               <div>
-                <div className="text-teal-800 dark:text-teal-300">Fond requis</div>
+                <div className="text-teal-800 dark:text-teal-300 truncate" title={several ? boxTitle(activeFrame.box, activeFrame.index) : ''}>{several ? `Fond requis — ${activeFrame.index + 1}` : 'Fond requis'}</div>
                 <div className="font-semibold text-sm">{result?.need ? `${formatLength(result.need.w, unit).replace(/ (mm|po)$/, '')} × ${formatLength(result.need.h, unit)}` : '—'}</div>
               </div>
               <div className="min-w-0">
-                <div className="text-teal-800 dark:text-teal-300">{layout.enclosure_code ? 'Boîtier retenu' : 'Boîtier suggéré'}</div>
-                {layout.enclosure_code ? (
+                <div className="text-teal-800 dark:text-teal-300">{retainedCode ? 'Boîtier retenu' : 'Boîtier suggéré'}</div>
+                {retainedCode ? (
                   <div className="font-semibold text-sm truncate" style={retainedFits ? undefined : { color: '#c8371e' }} title={retainedFits ? '' : 'Le boîtier retenu ne convient plus (voir l\'onglet Boîtier)'}>
-                    {layout.enclosure_code}{retainedFits ? '' : ' — ne convient plus'}
+                    {retainedCode}{retainedFits ? '' : ' — ne convient plus'}
                   </div>
                 ) : (
                   <div className="font-semibold text-sm truncate" title={best?.enclosure.description || ''}>{best ? best.enclosure.product_code : (result?.need ? 'Aucun' : '—')}</div>
@@ -867,6 +1022,8 @@ export default function PanelEditor({ layoutId }) {
               selectedIds={selectedIds} pendingIds={pendingIds} result={result} report={report}
               view={view} door={door} doorReport={doorReport} doorPendingIds={doorPendingIds}
               enclosure={enclosure} installed={installed} usableDepth={usableDepth}
+              frames={frames} activeBox={activeFrame.box} activeIndex={activeFrame.index}
+              onSetActiveBox={setActiveBoxId} onAddBox={addBox} onRemoveBox={removeBox} onBoxSetting={setBoxSetting} onMoveToBox={moveToBox}
               onSetView={switchView} onSetOrientation={setOrientation} onClearEnclosure={clearEnclosure}
               onSelect={(ids) => { setSelectedIds(ids); }}
               onUpdateItems={updateItems}
@@ -878,7 +1035,7 @@ export default function PanelEditor({ layoutId }) {
               onRotate={rotateSelected}
               onAlign={align}
               onDistribute={distribute}
-              onSetPlate={(w, h) => setPlate(w, h)}
+              onSetPlate={(w, h) => setPlate(w, h, {}, null, activeFrame.box.id)}
               onSetting={setSetting}
               onFitPlate={fitPlateToItems}
               onChooseEnclosure={chooseEnclosure}

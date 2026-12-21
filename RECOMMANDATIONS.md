@@ -3662,4 +3662,53 @@ toucher `app/api/cron/backup/route.ts`.
 
 ---
 
-*Document genere le 2026-02-05, mis a jour le 2026-12-21 par Claude AI*
+## Panneau virtuel — Plusieurs boîtiers par disposition (panneau + HMI, panneaux jumelés) ✅ COMPLETE (2026-12-22)
+
+**Besoin (Martin):** ses soumissions ont souvent deux panneaux montés côte à côte, et un panneau HMI à côté du
+principal. La page « Panneau virtuel » ne permettait qu'UN boîtier par disposition: impossible de monter deux
+panneaux ensemble ni de placer le HMI à côté.
+
+**Décisions (Martin, 2026-12-22):** deux boîtiers distincts avec chacun sa porte (pas un seul boîtier large à
+2 portes); un simple réglage d'écart entre les boîtiers suffit (pas de plan d'implantation); aucune pré-affectation
+des pièces: tout arrive dans « à placer » et on glisse chaque pièce sur le bon fond à l'écran.
+
+**Comment ça marche:**
+- Une disposition = 1 à 6 boîtiers de gauche à droite. Chacun garde son fond, sa porte, son orientation, sa
+  charnière, ses 2 portes, son boîtier retenu et ses calculs (conflits, fond requis, profondeur, chaleur, suggestions).
+- Onglet **Boîtier** → « + Boîtier à côté » (vide 600 × 600) ou, depuis la liste des boîtiers de la soumission,
+  « Ajouter comme boîtier à côté » (fond du boîtier d'emblée). Nom (ex. HMI), écart avec le précédent, « Retirer »
+  (ses pièces vont dans « à placer », rien n'est supprimé). Boutons 1 / 2 / 3 dans la ligne du bas et dans
+  l'onglet pour choisir le boîtier actif (ou un tap dans le vide d'un fond).
+- Glisser une pièce sur un autre fond la change de boîtier (ou « Boîtier » dans l'onglet Pièce). Aimantation aux
+  rails et alignement restent dans le boîtier de la pièce.
+- La zone « à placer » suit toujours le DERNIER boîtier (à sa droite).
+- Import d'une soumission: un boîtier par unité de boîtier complet (2 × le même code = 2 boîtiers); le principal prend
+  le premier. Envoi à la soumission: tous les boîtiers retenus, seulement les quantités manquantes.
+- PDF: section « Ensemble » (boîtiers de gauche à droite, écarts, largeur totale), puis résumé, tableaux et plans par
+  boîtier (repères B2-1, B2-2… pour le 2e). Liste des dispositions: chaque boîtier sur sa ligne.
+- Une disposition d'avant = un seul boîtier: écran, PDF et données identiques à avant.
+
+**Modèle de données:** le boîtier principal reste dans les colonnes de `panel_layouts`; les suivants dans
+`panel_layouts.boxes` (JSONB). Une pièce porte `box` (absent = principal) et garde ses x / y dans le repère de son
+boîtier: `lib/panel/layout.ts` ne change pas, `lib/panel/boxes.ts` fait la traduction repère commun ↔ boîtier.
+
+**Fichiers:**
+- [x] `supabase/migrations/20261222_add_panel_layouts_boxes.sql` — colonne `boxes` (**à appliquer**; tant qu'elle manque,
+  la liste se charge sans les boîtiers supplémentaires et INSERT / PUT reculent avec un avertissement)
+- [x] `lib/panel/boxes.ts` + `boxes.test.ts` (22 tests) — cadres, repères, réaffectation, zone « à placer », titres
+- [x] `lib/panel/layout.ts` v1.4.0 — `LayoutItem.box`
+- [x] `lib/services/panel-layouts.js` v1.6.0 — `sanitizeBoxes`, `enclosureBoxesFromLines`, `pendingTargetFor`,
+  cascade de renommage sur `boxes[].enclosure_code`
+- [x] `app/api/panel-layouts/route.js` v1.1.0, `[id]/route.js` v1.3.0, `[id]/send-enclosure/route.js` v1.1.0
+- [x] `components/panel/editor/PanelEditor.js` v1.6.0, `PanelCanvas.js` v1.5.0 (`frames[]`), `EditorSidePanel.js`
+  v1.7.0, `EditorDocumentMenu.js` v1.2.0; `components/panel/PanelLayoutPDF.js` v1.2.0 (`boxes[]`),
+  `PanelLayoutList.js` v1.2.0
+- [x] CLAUDE.md (table `panel_layouts`, API, lib, roadmap item 44)
+
+**Vérifié:** `npm test` (172 tests), `tsc --noEmit`, `next build` (compilation et types OK; la collecte des pages
+échoue seulement faute de clés Supabase dans l'environnement de build), rendu serveur du plan et du panneau de
+droite à 2 boîtiers. Test réel sur tablette à faire par Martin.
+
+---
+
+*Document genere le 2026-02-05, mis a jour le 2026-12-22 par Claude AI*

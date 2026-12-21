@@ -554,7 +554,7 @@ const total = subtotal + tps + tvq;
 /api/panel-layouts                     → Panneau virtuel: dispositions (GET liste / ?mode=submissions, POST vide | { from_submission } | { duplicate_from })
 /api/panel-layouts/[id]                → Panneau virtuel: une disposition (GET, PUT sauvegarde avec verrou de version → 409, DELETE)
 /api/panel-layouts/[id]/versions       → Panneau virtuel: historique de versions (GET liste / ?version_id=, POST version manuelle)
-/api/panel-layouts/[id]/send-enclosure → Panneau virtuel: ajoute le boîtier retenu à la soumission liée (GET aperçu / POST)
+/api/panel-layouts/[id]/send-enclosure → Panneau virtuel: ajoute le(s) boîtier(s) retenu(s) de tous les boîtiers de la disposition à la soumission liée, quantités manquantes seulement (GET aperçu / POST)
 /api/panel-layouts/[id]/materials     → Panneau virtuel: matériel de la soumission liée (GET lignes + fiches / POST plusieurs fiches + résumé d'import recalculé)
 /api/panel-specs/photo                 → Panneau virtuel: 2 photos par fiche (POST multipart / DELETE), bucket privé panel-photos
 /api/health                            → Ping base de données (ok/slow/down + latence) — voyant BD de la navigation
@@ -593,6 +593,7 @@ lib/utils/associationsCache.js      → Cache client des compteurs « As » (1 r
 lib/panel/specs.ts                  → Panneau virtuel: module pur (listes, mm ↔ po, dimensions manquantes, validation)
 lib/panel/layout.ts                 → Panneau virtuel: CALCULS purs et testés (conflits, fond requis, profondeur, chaleur, boîtiers) — tests: npm test
 lib/panel/items.ts                  → Panneau virtuel: fabrique des pièces d'une disposition (depuis une fiche, rail, goulotte, pièce libre)
+lib/panel/boxes.ts                  → Panneau virtuel: PLUSIEURS BOÎTIERS par disposition (cadres côte à côte, repère commun ↔ repère du boîtier, réaffectation au dépôt, zone « à placer ») — pur, testé
 lib/services/panel-layouts.js       → Panneau virtuel: validation des dispositions, import d'une soumission, cascade de renommage
 lib/services/panel-specs.js         → Panneau virtuel: helpers serveur (URL signées des photos, cascades renommage/fusion/suppression)
 lib/auth/publicApiRoutes.js         → Sécurité: liste UNIQUE des routes/pages publiques + hasCronSecret() (importée par middleware.js, Edge)
@@ -875,11 +876,12 @@ door_count (1|2),          -- 2 = boîtier à 2 portes: séparation au centre
 plate_width_mm, plate_height_mm,
 margin_mm, spare_percent, door_rear_depth_mm, avail_width_mm, avail_height_mm, avail_depth_mm, delta_t, snap_mm,
 items (JSONB), import_report (JSONB),
+boxes (JSONB, défaut []),  -- boîtiers SUPPLÉMENTAIRES (migration 20261222): voir « Plusieurs boîtiers »
 status ('draft'|'approved'), version, notes, user_id, created_at, updated_at
 ```
 **`items`:** tableau JSONB (comme `submissions.items`). Une pièce: `{ id, kind ('component'|'free'|'rail'|'duct'),
 product_id (code ou null), label, description, x, y, w, h, d, rot (0|90), c [haut, bas, gauche, droite], repeated,
-unit_w, qty, vertical, group, watts, cat, mounting, source, note }`. Les mesures de la fiche sont **copiées** dans la
+unit_w, qty, vertical, group, watts, cat, mounting, source, note, box? }`. Les mesures de la fiche sont **copiées** dans la
 pièce à l'ajout: la disposition ne bouge pas si la fiche change (bouton « Reprendre les mesures de la fiche »).
 **Origine:** coin haut-gauche du fond, tel qu'installé; y vers le bas; tout en mm.
 **Porte:** une pièce avec `zone: 'door'` est sur la porte; ses x / y sont dans le repère de la PORTE (extérieur du
@@ -890,8 +892,19 @@ Fond et porte sont vus de face: pas d'effet miroir. Le fond est centré derrièr
 **« À placer »:** une pièce qui ne touche pas le fond (zone à droite du plan). Elle ne compte ni dans les conflits
 ni dans le calcul du boîtier. Aucune colonne: c'est déduit de la position.
 **`version`:** +1 à chaque sauvegarde; le PUT refuse (409) si la version envoyée n'est plus la bonne.
-**Calculs:** uniquement dans `lib/panel/layout.ts` (pur, testé). Ne jamais recalculer dans un composant.
-**Cascades:** `/api/products/rename` et `merge` (`items[].product_id` + `enclosure_code`).
+**Plusieurs boîtiers (2026-12-22):** une disposition = un projet à 1 à 6 boîtiers côte à côte (panneau principal +
+panneau HMI, panneaux jumelés). Le boîtier PRINCIPAL (`id 'main'`) reste dans les colonnes de la ligne
+(`enclosure_code`, `orientation`, `hinge_side`, `door_count`, `plate_*`, `door_rear_depth_mm`); les boîtiers
+supplémentaires sont dans `boxes`: `[{ id, label, enclosure_code, orientation, hinge_side, door_count, plate_width_mm,
+plate_height_mm, door_rear_depth_mm, gap_mm }]` (`gap_mm` = écart avec le boîtier précédent, 0 = jumelés). Une pièce
+porte `box` (id du boîtier; absent = principal) et ses x / y restent dans le repère de SON boîtier (fond ou porte):
+les calculs de `layout.ts` se font boîtier par boîtier, sans changement. Le repère commun du plan (boîtiers mis bout
+à bout, extérieurs consécutifs, écarts) n'existe que dans `lib/panel/boxes.ts` (`boxFrames`, `toWorld`,
+`reassignByPosition`): une pièce déposée sur un autre fond change de `box`. La zone « à placer » est à droite du
+DERNIER boîtier (ses pièces sont dans le repère de ce boîtier). Une disposition d'avant = un seul boîtier, rien à migrer.
+`POST { from_submission }` crée un boîtier par unité de boîtier complet dans la soumission (2 × le même code = 2 boîtiers).
+**Calculs:** uniquement dans `lib/panel/layout.ts` et `lib/panel/boxes.ts` (purs, testés). Ne jamais recalculer dans un composant.
+**Cascades:** `/api/products/rename` et `merge` (`items[].product_id`, `enclosure_code` et `boxes[].enclosure_code`).
 
 ### panel_layout_versions (Panneau virtuel — historique)
 ```sql
@@ -1506,6 +1519,11 @@ CRON_SECRET                   # Auth pour cron jobs (Vercel l'envoie en Authoriz
       de vide, jamais d'un BT. Les colonnes `work_order_id` / `work_order_number` de `panel_layouts` restent inutilisées
     - **Règle:** toute nouvelle table qui porte un code produit doit suivre le renommage/fusion/suppression
       (voir item 41)
+    - ~~**Plusieurs boîtiers par disposition**~~ ✅ COMPLÉTÉ (2026-12-22): panneau principal + panneau HMI, ou deux
+      panneaux jumelés, dans la même disposition. `lib/panel/boxes.ts` (+ 22 tests), colonne `panel_layouts.boxes`
+      (migration `20261222_add_panel_layouts_boxes.sql`, **à appliquer**), `items[].box`, éditeur à cadres multiples
+      (`PanelEditor` v1.6.0, `PanelCanvas` v1.5.0, `EditorSidePanel` v1.7.0), import = un boîtier par unité de boîtier
+      de la soumission, envoi à la soumission de tous les boîtiers retenus, PDF par boîtier. Détail: RECOMMANDATIONS.md
 
 45. ~~**BT/BL: ajuster coûtant et vendant sur place (« Stock / prix »)**~~ - ✅ COMPLÉTÉ (2026-11-27)
     - `components/inventory/QuickStockAdjustModal.js` v2.0.0 — la fenêtre orange d'ajustement rapide a une section

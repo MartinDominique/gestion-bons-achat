@@ -2,14 +2,16 @@
  * @file components/panel/PanelLayoutList.js
  * @description Panneau virtuel — page « Panneaux »: liste des dispositions.
  *              - Tableau (desktop) / cartes (étroit): nom, projet, client, soumission,
- *                boîtier retenu, fond, modifiée le, statut (brouillon / approuvé)
+ *                boîtier(s) retenu(s), fond(s), modifiée le, statut (brouillon / approuvé);
+ *                une disposition à plusieurs boîtiers liste chaque boîtier (« + 1 boîtier »)
  *              - « Nouvelle disposition »: depuis une SOUMISSION (les pièces dont la case
  *                « Panneau virtuel » est cochée arrivent dans la zone « à placer ») ou vide
  *              - Par ligne: Ouvrir, Dupliquer (sert de modèle), Approuver / Remettre en
  *                brouillon, Supprimer (avec confirmation)
- * @version 1.1.0
- * @date 2026-12-04
+ * @version 1.2.0
+ * @date 2026-12-22
  * @changelog
+ *   1.2.0 - Dispositions à plusieurs boîtiers: boîtiers et fonds supplémentaires affichés dans la liste
  *   1.1.0 - Uniformisation des listes: clic sur la ligne = ouvrir (lib/utils/rowClick.js); les boutons de la ligne gardent leur action (Dupliquer / Approuver / Supprimer inchangés)
  *   1.0.0 - Version initiale (Panneau virtuel PR 2)
  */
@@ -21,6 +23,9 @@ import { supabase } from '../../lib/supabase';
 import { formatLength } from '../../lib/panel/specs';
 import { usePanelUnit, UnitToggle } from './usePanelUnit';
 import { rowClick, ROW_CLICK_CLASS } from '../../lib/utils/rowClick';
+
+/** Boîtiers supplémentaires d'une disposition (le principal est dans les colonnes de la ligne). */
+const extraBoxes = (r) => (Array.isArray(r.boxes) ? r.boxes : []);
 
 const INPUT =
   'w-full px-3 py-2 min-h-[44px] border border-gray-300 dark:border-gray-600 rounded-lg text-sm ' +
@@ -277,8 +282,14 @@ export default function PanelLayoutList() {
                       <Link href={`/panneaux/${r.id}`} className="font-semibold text-teal-700 dark:text-teal-300 hover:underline inline-flex items-center min-h-[44px]">{r.name}</Link>
                       {meta(r) && <div className="text-xs text-gray-500 dark:text-gray-400">{meta(r)}</div>}
                     </td>
-                    <td className="px-3 py-2 font-mono text-gray-800 dark:text-gray-200">{r.enclosure_code || <span className="font-sans text-gray-400">à choisir</span>}</td>
-                    <td className="px-3 py-2 text-gray-700 dark:text-gray-300 whitespace-nowrap">{formatLength(Number(r.plate_width_mm), unit)} × {formatLength(Number(r.plate_height_mm), unit)}</td>
+                    <td className="px-3 py-2 font-mono text-gray-800 dark:text-gray-200">
+                      {r.enclosure_code || <span className="font-sans text-gray-400">à choisir</span>}
+                      {extraBoxes(r).map((b, k) => <div key={b.id || k}>{b.enclosure_code || <span className="font-sans text-gray-400">à choisir</span>}{b.label ? <span className="font-sans text-xs text-gray-500"> ({b.label})</span> : ''}</div>)}
+                    </td>
+                    <td className="px-3 py-2 text-gray-700 dark:text-gray-300 whitespace-nowrap">
+                      {formatLength(Number(r.plate_width_mm), unit)} × {formatLength(Number(r.plate_height_mm), unit)}
+                      {extraBoxes(r).map((b, k) => <div key={b.id || k}>{formatLength(Number(b.plate_width_mm), unit)} × {formatLength(Number(b.plate_height_mm), unit)}</div>)}
+                    </td>
                     <td className="px-3 py-2 text-gray-700 dark:text-gray-300 whitespace-nowrap">{fmtDate(r.updated_at)}</td>
                     <td className="px-3 py-2"><StatusBadge status={r.status} /></td>
                     <td className="px-3 py-2">{actions(r)}</td>
@@ -297,7 +308,7 @@ export default function PanelLayoutList() {
                 </div>
                 {meta(r) && <div className="text-xs text-gray-500 dark:text-gray-400">{meta(r)}</div>}
                 <div className="text-xs text-gray-600 dark:text-gray-300 mt-1 mb-2">
-                  Boîtier: {r.enclosure_code || 'à choisir'} · {fmtDate(r.updated_at)}
+                  Boîtier{extraBoxes(r).length ? 's' : ''}: {[r.enclosure_code || 'à choisir', ...extraBoxes(r).map((b) => b.enclosure_code || 'à choisir')].join(' + ')} · {fmtDate(r.updated_at)}
                 </div>
                 {actions(r)}
               </div>
