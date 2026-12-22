@@ -18,9 +18,11 @@
  *                boîtier): elle ne compte ni dans les conflits ni dans le calcul du boîtier
  *              - Tous les calculs viennent de lib/panel/layout.ts et boxes.ts (modules purs, testés)
  *              Desktop d'abord; utilisable au doigt sur tablette (glisser, pincer).
- * @version 1.6.0
+ * @version 1.6.1
  * @date 2026-12-22
  * @changelog
+ *   1.6.1 - reapplyEnclosurePlate(): « Reprendre le fond de la fiche » quand le fond du boîtier actif diffère
+ *           du fond de panneau de sa fiche (boîtiers ajoutés avant le correctif de layout.ts 1.4.1)
  *   1.6.0 - Plusieurs boîtiers par disposition: boîtier actif, calculs par boîtier, pièce réaffectée au boîtier
  *           où on la dépose, « + Boîtier » / « Retirer », zone « à placer » qui suit le dernier boîtier
  *   1.5.0 - Photos de face des fiches dessinées sur le plan (bouton « Photos » pour revenir aux rectangles, choix
@@ -654,6 +656,13 @@ export default function PanelEditor({ layoutId }) {
 
   const clearEnclosure = () => change({ layout: patchForBox(layout, activeFrame.box.id, { enclosure_code: null }) });
 
+  /** Le fond du boîtier actif reprend le fond de panneau de sa fiche (les pièces restent d'un bloc). */
+  const reapplyEnclosurePlate = () => {
+    if (!installed || !(installed.plate.w > 0 && installed.plate.h > 0)) return;
+    setPlate(installed.plate.w, installed.plate.h, {}, null, activeFrame.box.id);
+    setTimeout(() => canvasRef.current?.fit(), 50);
+  };
+
   /** Réglage d'un boîtier (charnière, 2 portes, nom, écart, arrière de porte): sans étape d'annulation. */
   const setBoxSetting = (boxId, patch, tag) => {
     setLayout((l) => ({ ...l, ...patchForBox(l, boxId, patch) }));
@@ -1025,6 +1034,7 @@ export default function PanelEditor({ layoutId }) {
               frames={frames} activeBox={activeFrame.box} activeIndex={activeFrame.index}
               onSetActiveBox={setActiveBoxId} onAddBox={addBox} onRemoveBox={removeBox} onBoxSetting={setBoxSetting} onMoveToBox={moveToBox}
               onSetView={switchView} onSetOrientation={setOrientation} onClearEnclosure={clearEnclosure}
+              onReapplyEnclosurePlate={reapplyEnclosurePlate}
               onSelect={(ids) => { setSelectedIds(ids); }}
               onUpdateItems={updateItems}
               onAddFromSpec={addFromSpec}

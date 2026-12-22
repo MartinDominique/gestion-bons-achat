@@ -200,10 +200,13 @@ describe('boîtiers', () => {
     expect(res.incomplete).toHaveLength(1);
   });
 
-  it('la marge non utilisable réduit le fond', () => {
+  it('la marge non utilisable réduit l\'espace pour les pièces, pas le fond dessiné', () => {
     const res = suggestEnclosures([{ ...BOX_24_36_10, unusable_margin_mm: 10 }], { w: 838, h: 505 }, 227);
     expect(res.fits).toHaveLength(0);
     expect(res.rejected[0].deficits.plateW).toBeCloseTo(19.8, 1);
+    // Le fond proposé reste le fond de panneau physique (même valeur que « Utiliser ce boîtier »)
+    expect(res.rejected[0].plate.w).toBeCloseTo(BOX_24_36_10.backplate_width_mm as number, 1);
+    expect(res.rejected[0].plate.h).toBeCloseTo(BOX_24_36_10.backplate_height_mm as number, 1);
   });
 });
 
@@ -276,6 +279,14 @@ describe('orientation du boîtier', () => {
     expect(isLaidDown('side_right')).toBe(true);
     expect(enclosureAsInstalled(box, 'portrait')).toEqual({ ext: { w: 600, h: 900, d: 250 }, plate: { w: 540, h: 840 } });
     expect(enclosureAsInstalled(box, 'side_left')).toEqual({ ext: { w: 900, h: 600, d: 250 }, plate: { w: 840, h: 540 } });
+  });
+
+  it('le fond installé est le fond physique, marge non utilisable comprise (8017576: 549 × 730, marge 25)', () => {
+    const b8017576: EnclosureSpec = {
+      product_code: '8017576', width_mm: 600, height_mm: 760, depth_mm: 300,
+      backplate_width_mm: 549, backplate_height_mm: 730, usable_depth_mm: 500, unusable_margin_mm: 25,
+    };
+    expect(enclosureAsInstalled(b8017576, 'portrait').plate).toEqual({ w: 549, h: 730 });
   });
 
   it('la charnière change de bord quand le boîtier est couché', () => {

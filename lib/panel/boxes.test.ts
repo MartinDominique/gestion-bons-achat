@@ -76,7 +76,7 @@ describe('boxFrames — boîtiers côte à côte', () => {
   it('un seul boîtier: fond et porte à l\'origine (comme avant)', () => {
     const [f] = boxFrames(boxesOf({ plate_width_mm: 600, plate_height_mm: 800 }), none);
     expect(f.plateOrigin).toEqual({ x: 0, y: 0 });
-    expect(f.doorOrigin).toEqual({ x: -40, y: 0 }); // porte estimée: 40 mm de rebord autour du fond
+    expect(f.doorOrigin).toEqual({ x: -40, y: -40 }); // porte estimée: 40 mm de rebord autour du fond
     expect(f.door.estimated).toBe(true);
   });
 
@@ -97,6 +97,21 @@ describe('boxFrames — boîtiers côte à côte', () => {
     expect(frames[1].doorOrigin.x).toBe(-50 + 700 + 50);
   });
 
+  it('les extérieurs sont alignés en haut; chaque fond est centré derrière sa porte', () => {
+    // Boîtier 1 retenu: extérieur 700 × 900 autour d'un fond 600 × 800 (rebord 50). Boîtier 2: porte estimée (rebord 40)
+    const frames = boxFrames(boxesOf({ ...LAYOUT, enclosure_code: 'BOX-600' }), (c) => (c === 'BOX-600' ? ENCLOSURE : null));
+    expect(frames[0].plateOrigin).toEqual({ x: 0, y: 0 });
+    expect(frames[0].doorOrigin).toEqual({ x: -50, y: -50 });
+    expect(frames[1].doorOrigin.y).toBe(-50);           // même haut que le boîtier 1
+    expect(frames[1].plateOrigin.y).toBe(-50 + 40);     // fond 2 centré derrière sa porte, 10 mm plus haut que le fond 1
+    // Un petit boîtier (HMI 400 × 400 à côté d'un 600 × 760): même haut, fond plus bas que celui du grand
+    const hmi = boxFrames(boxesOf({
+      ...LAYOUT, enclosure_code: 'BOX-600', boxes: [{ id: 'b2', plate_width_mm: 370, plate_height_mm: 370, gap_mm: 0 }],
+    }), (c) => (c === 'BOX-600' ? ENCLOSURE : null));
+    expect(hmi[1].doorOrigin.y).toBe(hmi[0].doorOrigin.y);
+    expect(hmi[1].plateOrigin.y).toBe(-50 + 40);
+  });
+
   it('frameAt trouve le boîtier sous un point (fond ou porte)', () => {
     const frames = boxFrames(boxesOf(LAYOUT), none);
     expect(frameAt(frames, 'plate', { x: 100, y: 100 })?.box.id).toBe(MAIN_BOX);
@@ -109,7 +124,7 @@ describe('boxFrames — boîtiers côte à côte', () => {
     const frames = boxFrames(boxesOf(LAYOUT), none);
     expect(toWorld(P({ id: 'a', x: 10, y: 20 }), frames)).toMatchObject({ x: 10, y: 20 });
     expect(toWorld(P({ id: 'b', x: 10, y: 20, box: 'b2' }), frames)).toMatchObject({ x: 740, y: 20 });
-    expect(toWorld(P({ id: 'c', x: 10, y: 20, box: 'b2', zone: 'door' }), frames)).toMatchObject({ x: 700, y: 20 });
+    expect(toWorld(P({ id: 'c', x: 10, y: 20, box: 'b2', zone: 'door' }), frames)).toMatchObject({ x: 700, y: -20 });
   });
 });
 

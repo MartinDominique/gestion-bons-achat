@@ -18,9 +18,12 @@
  *                fond (ou la porte) la recouvre le plus; une pièce sur aucun fond va au DERNIER
  *                boîtier (la zone « à placer » est à droite de la rangée).
  *              - pendingStrip(): rangées de pièces « à placer » à droite du dernier boîtier.
- * @version 1.0.0
+ * @version 1.1.0
  * @date 2026-12-22
  * @changelog
+ *   1.1.0 - boxFrames(): les EXTÉRIEURS des boîtiers sont alignés en haut (comme installés côte à côte);
+ *           chaque fond est centré derrière sa porte, en hauteur comme en largeur. Avant, les fonds
+ *           étaient alignés en haut et les boîtiers de tailles différentes paraissaient décalés
  *   1.0.0 - Version initiale (Panneau virtuel — plusieurs boîtiers)
  */
 import {
@@ -150,14 +153,17 @@ export type Zone = 'plate' | 'door';
 export const zoneOf = (item: Pick<LayoutItem, 'zone'>): Zone => (item.zone === 'door' ? 'door' : 'plate');
 
 /**
- * Place les boîtiers côte à côte. Le premier fond est à (0, 0). Les portes (extérieur des
- * boîtiers) se suivent avec `gap_mm` entre elles; chaque fond est centré derrière sa porte,
- * donc l'écart dessiné entre deux fonds comprend les rebords des boîtiers.
+ * Place les boîtiers côte à côte, comme installés au mur: les extérieurs (portes) sont alignés
+ * en HAUT et se suivent avec `gap_mm` entre eux. Chaque fond est centré derrière sa porte (en
+ * largeur et en hauteur), donc l'écart dessiné entre deux fonds comprend les rebords des boîtiers,
+ * et un petit boîtier a son fond plus bas que celui d'un grand. Le premier fond reste à (0, 0):
+ * une disposition à un seul boîtier est dessinée exactement comme avant.
  */
 export function boxFrames(boxes: PanelBox[], findEnclosure: (code: string) => EnclosureSpec | null | undefined): BoxFrame[] {
   const frames: BoxFrame[] = [];
   let doorX = 0;
   let firstPlateX = 0;
+  let doorY = 0;
   boxes.forEach((box, index) => {
     const plate: Plate = { w: num(box.plate_width_mm, 600), h: num(box.plate_height_mm, 600) };
     const enclosure = box.enclosure_code ? findEnclosure(box.enclosure_code) || null : null;
@@ -167,12 +173,12 @@ export function boxFrames(boxes: PanelBox[], findEnclosure: (code: string) => En
     const plateSeam = seamOnPlate(seam, door);
     const usable = enclosure ? num(enclosure.usable_depth_mm, 0) : 0;
     if (index > 0) doorX += num(box.gap_mm, 0);
-    if (index === 0) firstPlateX = door.plateX;
+    if (index === 0) { firstPlateX = door.plateX; doorY = -door.plateY; }
     frames.push({
       box, index, plate, enclosure, installed, door, seam, plateSeam,
       usableDepth: usable > 0 ? usable : null,
-      plateOrigin: { x: r1(doorX + door.plateX - firstPlateX), y: 0 },
-      doorOrigin: { x: r1(doorX - firstPlateX), y: 0 },
+      plateOrigin: { x: r1(doorX + door.plateX - firstPlateX), y: r1(doorY + door.plateY) },
+      doorOrigin: { x: r1(doorX - firstPlateX), y: r1(doorY) },
     });
     doorX += door.w;
   });
