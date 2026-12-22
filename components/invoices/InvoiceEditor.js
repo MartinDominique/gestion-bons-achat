@@ -37,9 +37,11 @@
  *                ajuste l'inventaire selon les quantités de la fiche et marque le BT/BL
  *                « Varia » (invoice_id = -2). « Imprimer » et « Sauvegarder & Envoyer » restent
  *                affichés mais répondent « NE FONCTIONNE PAS ».
- * @version 2.20.0
- * @date 2026-12-17
+ * @version 2.21.0
+ * @date 2026-12-22
  * @changelog
+ *   2.21.0 - Suivi de livraison: après « Sauvegarder & Envoyer », l'identifiant Resend (`email_send`) est
+ *            transmis à onClose(true, { emailSend }) pour que la liste affiche le suivi (EmailDeliveryStatus)
  *   2.20.0 - Badge interne « Coût màj: 26/12 ▲ » à la suite de « Coûtant · En main · Marge » (lignes matériaux
  *            + détail du forfait, desktop et cellulaire): date AA/MM de la dernière mise à jour du coûtant de
  *            la fiche + flèche rouge (monté) / verte (baissé). Jamais sur la facture client
@@ -1059,6 +1061,7 @@ export default function InvoiceEditor({ source, invoice, settings, onClose }) {
     const cleanedLineItems = lineItems.map(({ product_id, ...rest }) => rest);
     const jobeDetailPayload = buildJobeDetailPayload();
 
+    let closeInfo = undefined;
     try {
       let invoiceId = invoice?.id;
 
@@ -1153,9 +1156,17 @@ export default function InvoiceEditor({ source, invoice, settings, onClose }) {
           alert(sendData.warning);
         }
         setSuccess(sendData.message || 'Facture envoyée');
+        // Suivi de livraison affiché par la liste (l'éditeur se ferme tout de suite)
+        closeInfo = {
+          message: sendData.message || 'Facture envoyée',
+          emailSend: {
+            ...(sendData.email_send || {}),
+            recipients: Array.isArray(sendData.sentTo) ? sendData.sentTo.join(', ') : (sendData.sentTo || ''),
+          },
+        };
       }
 
-      setTimeout(() => onClose(true), 500);
+      setTimeout(() => onClose(true, closeInfo), 500);
 
     } catch (err) {
       console.error('Erreur sauvegarde:', err);

@@ -10,9 +10,12 @@
  *              - Onglet "Factures": pastille « Payée le … · Chèque #… » → fenêtre « Paiements »
  *                (date, mode, N° chèque/virement, note, factures réglées par le même paiement)
  *              - Onglet "Âge des comptes": sommaire par client + détail par facture (tranches Acomba)
- * @version 2.11.0
- * @date 2026-12-21
+ * @version 2.12.0
+ * @date 2026-12-22
  * @changelog
+ *   2.12.0 - Suivi de livraison des courriels: pastille du dernier envoi sur chaque facture (Livré / Accepté /
+ *            Rejeté + raison, hook useEmailSendStatuses) et, après « Envoyer » / « Renvoyer », suivi actif
+ *            3 min (EmailDeliveryStatus: « accepté par le serveur du destinataire » → « rejeté » si Resend change d'avis)
  *   2.11.0 - Onglet « Âge des comptes » (components/invoices/AgingReport.js): à côté de l'état de
  *            compte, lecture seule, PDF/CSV sommaire et détails
  *   2.10.1 - Retrait des boutons redondants avec le clic sur la ligne (oeil « Voir » de l'onglet Factures, desktop + mobile)
@@ -70,9 +73,12 @@
 
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Receipt, FileText, Truck, DollarSign, RefreshCw, CheckCircle, Send, Clock, Download, Printer, Package, Search, X, Wallet, BarChart3, Hourglass } from 'lucide-react';
 import InvoiceEditor from './InvoiceEditor';
+import EmailDeliveryStatus from '../email/EmailDeliveryStatus';
+import EmailStatusBadge from '../email/EmailStatusBadge';
+import { useEmailSendStatuses } from '../email/useEmailSendStatuses';
 import Toast from '../Toast';
 import StatementManager from './StatementManager';
 import AccountingReports from './AccountingReports';
@@ -138,6 +144,11 @@ export default function InvoiceManager() {
 
   // Settings
   const [settings, setSettings] = useState(null);
+
+  // Suivi de livraison du dernier courriel envoyé depuis cet écran (Envoyer / Renvoyer / éditeur)
+  const [lastEmailSend, setLastEmailSend] = useState(null);
+  const invoiceIds = useMemo(() => invoices.map(i => i.id), [invoices]);
+  const { byDocument: invoiceSends, reload: reloadInvoiceSends } = useEmailSendStatuses('invoice', invoiceIds, { enabled: activeTab === 'invoices' });
 
   // Messages succès/erreur: affichés en toast flottant (fermeture auto gérée par <Toast>)
   const clearSuccess = useCallback(() => setSuccess(null), []);
@@ -313,6 +324,10 @@ export default function InvoiceManager() {
     if (saved) {
       fetchData();
       setSuccess(info?.message || 'Facture sauvegardée avec succès');
+      if (info?.emailSend?.resend_id || info?.emailSend?.journal_warning) {
+        setLastEmailSend({ ...info.emailSend, at: Date.now() });
+        setActiveTab('invoices');
+      }
     }
   };
 
@@ -364,6 +379,13 @@ export default function InvoiceManager() {
         // Courriel parti mais statut non enregistré (base lente): avertir, ne pas renvoyer
         if (data.status_updated === false && data.warning) setError(data.warning);
         else setSuccess(data.message || 'Facture envoyée');
+        // Suivi de livraison (3 min): accepté par le serveur du destinataire → rejeté si Resend change d'avis
+        setLastEmailSend({
+          ...(data.email_send || {}),
+          recipients: Array.isArray(data.sentTo) ? data.sentTo.join(', ') : (data.sentTo || ''),
+          document_label: data.email_send?.document_label || `Facture ${invoice.invoice_number}`,
+          at: Date.now(),
+        });
         fetchData();
       } else {
         setError(data.error || 'Erreur envoi');
@@ -596,6 +618,30 @@ export default function InvoiceManager() {
         {/* Messages: toasts flottants (n'occupent aucune place dans la page → la liste ne bouge pas) */}
         <Toast message={success} type="success" onClose={clearSuccess} />
         <Toast message={error} type="error" onClose={clearError} />
+
+        {/* Suivi de livraison du dernier courriel (reste affiché, surveille un rejet tardif 3 min) */}
+        {lastEmailSend && (
+          <div className="mb-4 flex items-start gap-2">
+            <EmailDeliveryStatus
+              key={lastEmailSend.resend_id || lastEmailSend.at}
+              resendId={lastEmailSend.resend_id}
+              recipients={lastEmailSend.recipients}
+              documentLabel={lastEmailSend.document_label}
+              journalWarning={lastEmailSend.journal_warning}
+              onStatus={() => reloadInvoiceSends()}
+              className="flex-1"
+            />
+            <button
+              type="button"
+              onClick={() => setLastEmailSend(null)}
+              className="min-h-[44px] min-w-[44px] px-2 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"
+              title="Masquer le suivi"
+              aria-label="Masquer le suivi"
+            >
+              ×
+            </button>
+          </div>
+        )}
 
         {/* Onglets — flex-wrap: sur cellulaire les 4 onglets passent sur 2 lignes au lieu de
             déborder de la carte (v2.9.1); 44 px tactile */}
@@ -1090,7 +1136,10 @@ export default function InvoiceManager() {
                           <span className="font-mono text-sm font-bold text-gray-900 dark:text-gray-100">
                             {invoice.invoice_number}
                           </span>
-                          {getStatusBadge(invoice.status)}
+                          <div className="flex flex-col items-end gap-1">
+                            {getStatusBadge(invoice.status)}
+                            <EmailStatusBadge send={invoiceSends[invoice.id]} />
+                          </div>
                         </div>
                         <div className="text-sm text-gray-700 dark:text-gray-300 font-medium">{invoice.client_name}</div>
                         <div className="flex items-center justify-between mt-1">
@@ -1187,6 +1236,7 @@ export default function InvoiceManager() {
                             <td className="px-6 py-3 text-center">
                               <div className="flex flex-col items-center gap-1">
                                 {getStatusBadge(invoice.status)}
+                                <EmailStatusBadge send={invoiceSends[invoice.id]} />
                                 {renderPaymentChip(invoice, 'min-h-[32px] max-w-[220px]')}
                               </div>
                             </td>

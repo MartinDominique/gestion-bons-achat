@@ -147,6 +147,8 @@ Exceptions, toutes dans `lib/auth/publicApiRoutes.js` (liste UNIQUE):
 - `Authorization: Bearer <CRON_SECRET>`: Vercel Cron (`send-daily-report`, `send-weekly-report`, envoyé
   automatiquement par Vercel), workflow GitHub du backup, routes admin;
 - `/api/health` (voyant BD);
+- `/api/webhooks/resend` (POST): **signature Svix obligatoire** (`RESEND_WEBHOOK_SECRET`, `lib/utils/svixSignature.js`);
+  503 tant que la variable manque, 401 si la signature est fausse;
 - pages de signature client `/bons-travail/[id]/client` et `/bons-travail/bl/[id]/client` + leurs routes
   `[id]/public`, `[id]/complete-signature`, `[id]/send-email`: **jeton obligatoire** `?k=<public_token>`
   (colonnes `work_orders.public_token` / `delivery_notes.public_token`, UUID aléatoire, migration
@@ -558,6 +560,8 @@ const total = subtotal + tps + tvq;
 /api/panel-layouts/[id]/materials     → Panneau virtuel: matériel de la soumission liée (GET lignes + fiches / POST plusieurs fiches + résumé d'import recalculé)
 /api/panel-specs/photo                 → Panneau virtuel: 2 photos par fiche (POST multipart / DELETE), bucket privé panel-photos
 /api/health                            → Ping base de données (ok/slow/down + latence) — voyant BD de la navigation
+/api/webhooks/resend                   → Webhook Resend (public, signature Svix vérifiée avec RESEND_WEBHOOK_SECRET): met à jour email_sends par id Resend (delivered/delayed/bounced/complained/failed), alerte bureau au 1er rejet
+/api/email-sends                       → Journal des courriels clients (GET: ?resend_id=&check=1 vérif. active GET /emails/{id} · ?document_type=&ids= dernier envoi par document · ?client_id= tous les envois d'un client)
 /api/send-daily-report                 → Rapport quotidien des AF en cours par courriel (cron Vercel 8 h, GET/POST) — gabarit dans lib/services/daily-purchase-report.js
 /api/cron/backup                       → Backup quotidien (+ Âge des comptes clients en pièces jointes PDF/CSV, au mieux)
 ```
@@ -598,6 +602,9 @@ lib/services/panel-layouts.js       → Panneau virtuel: validation des disposit
 lib/services/panel-specs.js         → Panneau virtuel: helpers serveur (URL signées des photos, cascades renommage/fusion/suppression)
 lib/auth/publicApiRoutes.js         → Sécurité: liste UNIQUE des routes/pages publiques + hasCronSecret() (importée par middleware.js, Edge)
 lib/auth/server.js                  → Sécurité: getRequestUser(), authorizeDocumentAccess() (jeton ?k= → session → cron), unauthorized()
+lib/services/email-log.js           → Journal des courriels clients (email_sends): recordEmailSend() (erreur vérifiée), applyEmailEvent() (jamais de rétrogradation: un rejet n'est jamais écrasé par « livré »), checkWithResend() (GET /emails/{id}), notifyOfficeOfRejection()
+lib/utils/emailStatus.js            → Statuts de livraison (sent/delivered/delayed/bounced/complained/failed): machine d'états nextEmailStatus(), libellés fr, fenêtre de surveillance 10 s / 3 min — pur, testé
+lib/utils/svixSignature.js          → Vérification de la signature Svix (webhooks Resend): HMAC-SHA256 sur id.timestamp.body, tolérance 5 min — pur, testé
 lib/supabase.js                     → Client Supabase (browser)
 lib/supabaseAdmin.js                → Client Supabase (server, bypass RLS)
 ```
@@ -650,7 +657,10 @@ components/associations/AssociatedItemsModal.js  → Fenêtre « As »: cocher l
 components/associations/ProductAssociationsPanel.js → Panneau partagé: liste des associés, sélection, ajout/retrait de liens, « Suggéré par »
 components/inventory/ProductKitPanel.js       → Onglet « Composantes » d'un produit assemblé (liste, ajout par recherche, qté par kit, retrait, coûtant calculé, assemblable)
 components/inventory/KitBadge.js              → Pastille « Kit » (Inventaire, recherche BT/BL, recherche et lignes de facture)
-components/settings/InfoPanel.js              → Paramètres → onglet « Infos »: manuel d'administration (ajouter/retirer un utilisateur dans Supabase, mot de passe, sécurité, sauvegarde, voyant BD, dépannage, liens)
+components/settings/InfoPanel.js              → Paramètres → onglet « Infos »: manuel d'administration (ajouter/retirer un utilisateur dans Supabase, mot de passe, sécurité, sauvegarde, voyant BD, dépannage, courriels aux clients + webhook Resend, liens)
+components/email/EmailDeliveryStatus.js       → Suivi actif après un envoi (10 s pendant 3 min, continue après « accepté »; passe à « Rejeté » + raison si Resend change d'avis) — Factures, État de compte, BCC, liste BT/BL
+components/email/EmailStatusBadge.js          → Pastille statique du dernier envoi d'un document (Envoyé / Accepté / Livré / Retardé / Rejeté + raison en infobulle)
+components/email/useEmailSendStatuses.js      → Hooks: useEmailSendStatuses(type, ids) (dernier envoi par document, lots de 200), useEmailSendsByResendIds(ids)
 ```
 
 ---
@@ -748,6 +758,34 @@ impossible de distinguer aperçu et envoi). **RLS:** authenticated. **Backup:** 
 dans la liste des états de compte (« jamais » en ambre si le client est en retard). Le bloc « Paiements reçus » de la
 même section lit `invoice_payments` (toutes les factures du client, payées comprises, regroupées par saisie comme
 `/api/invoices/[id]/payments`): aucune migration pour lui.
+
+### email_sends (Journal des courriels envoyés aux clients — suivi de livraison)
+```sql
+id (BIGSERIAL), resend_id (TEXT, id Resend, index unique partiel), document_type (NOT NULL: work_order|delivery_note|invoice|statement|bcc|other),
+document_id (BIGINT: id du BT/BL/facture, id de statement_sends pour un relevé, id du BA pour un BCC), document_number,
+client_id, client_name, recipients (JSONB ["a@b.com"]), cc (JSONB), subject,
+status ('sent'|'delivered'|'delayed'|'bounced'|'complained'|'failed', défaut 'sent'), status_detail (raison Resend: data.bounce.message + type/subType),
+last_event_at, events (JSONB [{type, at, detail, source: 'webhook'|'check'}]), sent_at, user_id, created_at, updated_at
+```
+**But (audit 2026-12-22):** savoir si le client a VRAIMENT reçu le courriel. Avant, « envoyé » voulait seulement dire
+« Resend a répondu 200 »: un rejet du serveur du client (immédiat ou tardif, ex. Exchange Online « 550 5.7.1
+TRANSPORT.RULES.RejectMessage ») n'était vu nulle part, et les BL n'avaient même pas de journal (colonnes
+`delivery_notes.email_*` jamais créées en production). Une ligne par envoi réussi (`recordEmailSend()`, insertion
+**vérifiée**, une seule colonne NOT NULL sans défaut: `document_type`), écrite par `work-orders/[id]/send-email`,
+`complete-signature`, `auto-send.js`, `delivery-notes/[id]/send-email`, `delivery-note-finalize.js`,
+`invoices/[id]/send-email`, `statements/[clientId]/send-email`, `purchase-orders/[id]/send-confirmation`.
+**Machine d'états (`lib/utils/emailStatus.js`):** sent → delivered / delayed; bounced / complained / failed sont
+**terminaux**: un « delivered » reçu après un rejet (événements dans le désordre, ou GET /emails/{id} en retard) ne
+rétrograde jamais le statut. Mise à jour par le webhook (`/api/webhooks/resend`) OU par vérification active
+(`/api/email-sends?resend_id=&check=1`, utilisée par `EmailDeliveryStatus` 10 s pendant 3 min). Premier passage à un
+statut d'erreur ⇒ courriel d'alerte au bureau (`COMPANY_EMAIL`) avec la raison et le rappel Suppressions.
+**Rappel Resend:** après un rejet dur, l'adresse peut être mise dans la liste **Suppressions** de Resend; la retirer
+avant de renvoyer, sinon le renvoi rebondit aussitôt sans atteindre le client. **Tolérance:** tout le code fonctionne
+si la table manque (`available:false`, aucun envoi bloqué). **RLS:** authenticated. **Backup:** v3.10.0. Migration
+`20261222b_create_email_sends.sql`.
+**Note:** `delivery_notes` n'a PAS de colonnes `email_sent_at` / `email_sent_to` / `email_message_id` /
+`auto_send_success` (déclarées dans `20260212_create_delivery_notes.sql` mais absentes en production): ne plus les
+écrire ni les sélectionner; le dernier envoi d'un BL se lit dans `email_sends`.
 
 ### notes (Notes)
 ```sql
@@ -1011,6 +1049,7 @@ VERCEL_URL                    # URL production
 
 # Sécurité
 CRON_SECRET                   # Auth pour cron jobs (Vercel l'envoie en Authorization: Bearer aux crons) — SENSITIVE dans Vercel
+RESEND_WEBHOOK_SECRET         # Signing secret du webhook Resend (whsec_…, Dashboard Resend → Webhooks) — SENSITIVE dans Vercel. Absent: webhook en 503 (ignoré), le suivi actif (GET /emails/{id}) fonctionne quand même
 ```
 
 ---
@@ -1829,6 +1868,36 @@ CRON_SECRET                   # Auth pour cron jobs (Vercel l'envoie en Authoriz
       mieux » (`buildAgingAttachments()`): si le rapport échoue, le courriel dit « Âge des comptes: non joint (raison) »
       et le backup reste un succès. **Règle:** rien de ce qui est ajouté au courriel de backup ne doit pouvoir le faire
       échouer; le JSON compressé reste la seule pièce jointe obligatoire
+
+62. ~~**Suivi de livraison des courriels envoyés aux clients (audit + correctifs)**~~ - ✅ COMPLÉTÉ (2026-12-22)
+    - Audit demandé par Martin (bug vu dans une autre app: facture rebondie affichée « livrée »). Constats prouvés en
+      base: (1) **BL**: le code écrivait `email_sent_at/email_sent_to/email_message_id/auto_send_success` sur
+      `delivery_notes`, colonnes **inexistantes en production** (`UPDATE … ROLLBACK` → erreur 42703) → envoi manuel de
+      BL: erreur avalée, BL resté `pending_send`; GET du BL en 404; (2) **aucun webhook Resend**, aucun suivi des
+      rejets: « envoyé » = Resend a répondu 200; factures sans id Resend, `statement_sends` sans id Resend (insert
+      reproduit en `ROLLBACK`: OK, aucune colonne NOT NULL manquante); (3) aucun suivi après envoi dans l'interface
+      (toast 3 s), aucun statut dans le dossier client; renvoi impossible pour BT/BL depuis la liste
+    - Correctifs: table `email_sends` (migration `20261222b_create_email_sends.sql`, **à appliquer**) + `lib/services/
+      email-log.js`, `lib/utils/emailStatus.js` (+ tests), `lib/utils/svixSignature.js` (+ tests),
+      `app/api/webhooks/resend/route.js` (+ 8 tests: signature, delivered→bounced avec raison + 1 alerte bureau,
+      bounced puis delivered ignoré, rejeu idempotent, table absente), `app/api/email-sends/route.js`,
+      `components/email/EmailDeliveryStatus.js` / `EmailStatusBadge.js` / `useEmailSendStatuses.js`
+    - Routes d'envoi journalisées (id Resend, destinataires, erreur d'insertion vérifiée et remontée en `warning`):
+      BT `send-email` v1.6.0 + `complete-signature` v1.7.0 + `auto-send.js` v1.1.0; BL `send-email` v1.6.0 (**fix**:
+      `{status:'sent'}` seul, erreur vérifiée) + `delivery-note-finalize.js` v1.2.0; Facture `send-email` v1.10.0;
+      État de compte `send-email` v1.10.0; BCC `send-confirmation` v1.5.0
+    - Interface: suivi 3 min « Accepté par le serveur du destinataire » → « Livré » ou « Rejeté — raison »
+      (`InvoiceManager.js` v2.12.0 + `InvoiceEditor.js` v2.21.0, `ClientStatementView.js` v1.15.0,
+      `BCCConfirmationModal.js` v1.9.0, `bons-travail/page.js` v2.12.0); pastille du dernier envoi sur chaque facture,
+      relevé (`StatementHistory.js` v1.1.0), BCC, BT/BL; bandeau rouge si le dernier relevé est rejeté; bouton
+      « Renvoyer » (BT/BL) quand le dernier envoi est rejeté. `InfoPanel.js` v1.1.0: section « Courriels aux clients »
+      (pastilles, quoi faire après un rejet, brancher le webhook). `publicApiRoutes.js` v1.1.0, backup v3.10.0
+    - **Règles:** tout envoi à un client passe par `recordEmailSend()` juste après le `resend.emails.send` réussi, et
+      vérifie l'erreur; une mise à jour de statut passe par `applyEmailEvent()` (jamais d'écriture directe de
+      `status`); le libellé pendant la surveillance est « accepté par le serveur du destinataire », jamais « livré »
+    - **Reste (Martin):** appliquer la migration; créer le webhook dans Resend (URL `/api/webhooks/resend`, événements
+      email.*) et mettre `RESEND_WEBHOOK_SECRET` dans Vercel (Sensitive); sans webhook, le suivi actif couvre les
+      3 min après chaque envoi et chaque ouverture de liste
 
 ### À faire (priorité utilisateur)
 6. **Statut soumissions** - Import partiel + changement auto "Acceptée" + ref croisée BA

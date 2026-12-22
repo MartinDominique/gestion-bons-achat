@@ -9,9 +9,12 @@
  *              - Voyant BD et dépannage des erreurs courantes
  *              - Liens utiles (Dashboard Supabase, Vercel, GitHub) et où est la documentation
  *              Texte seulement: aucun appel à la base, aucune donnée sensible (jamais de clé ni de secret).
- * @version 1.0.0
+ * @version 1.1.0
  * @date 2026-12-18
  * @changelog
+ *   1.1.0 - Section « Courriels aux clients »: ce que veulent dire Envoyé / Accepté / Livré / Rejeté, quoi faire
+ *            après un rejet (adresse, liste Suppressions de Resend, renvoyer), et comment brancher le webhook
+ *            Resend (Dashboard Resend + variable RESEND_WEBHOOK_SECRET dans Vercel)
  *   1.0.0 - Version initiale (demande de Martin: « comment ajouter un utilisateur », pour plus tard)
  */
 'use client';
@@ -19,19 +22,24 @@
 import React from 'react';
 import {
   Users, UserPlus, UserMinus, KeyRound, ShieldCheck, Database, Activity,
-  LifeBuoy, ExternalLink, BookOpen, AlertTriangle, Info,
+  LifeBuoy, ExternalLink, BookOpen, AlertTriangle, Info, Mail,
 } from 'lucide-react';
 
 const SUPABASE_DASHBOARD = 'https://supabase.com/dashboard/project/mhfqzojqrsqwfisdbhnc';
 const SUPABASE_USERS = `${SUPABASE_DASHBOARD}/auth/users`;
 const VERCEL_DASHBOARD = 'https://vercel.com/dashboard';
 const GITHUB_REPO = 'https://github.com/MartinDominique/gestion-bons-achat';
+const RESEND_DASHBOARD = 'https://resend.com/emails';
+const RESEND_WEBHOOKS = 'https://resend.com/webhooks';
+const RESEND_SUPPRESSIONS = 'https://resend.com/suppressions';
+const WEBHOOK_URL = 'https://gestion-bons-achat.vercel.app/api/webhooks/resend';
 
 const SECTIONS = [
   { id: 'utilisateurs', label: 'Utilisateurs', icon: Users },
   { id: 'securite', label: 'Sécurité', icon: ShieldCheck },
   { id: 'sauvegarde', label: 'Sauvegarde', icon: Database },
   { id: 'depannage', label: 'Voyant BD & dépannage', icon: Activity },
+  { id: 'courriels', label: 'Courriels aux clients', icon: Mail },
   { id: 'liens', label: 'Liens & documentation', icon: BookOpen },
 ];
 
@@ -283,6 +291,70 @@ export default function InfoPanel() {
       </Card>
 
       {/* ======== LIENS & DOCUMENTATION ======== */}
+      <Card id="courriels" icon={Mail} title="Courriels aux clients: est-ce que le client l'a reçu?">
+        <p className="text-sm text-gray-700 dark:text-gray-300 mb-3">
+          Les factures, états de compte, BT, BL et confirmations de commande (BCC) partent par Resend. Depuis le
+          2026-12-22, chaque envoi est noté dans un journal et son sort est affiché à côté du document
+          (liste des BT/BL, onglet Factures, historique de l&apos;état de compte, fenêtre BCC).
+        </p>
+        <SubTitle>Ce que veulent dire les pastilles</SubTitle>
+        <ul className="space-y-2 text-sm text-gray-700 dark:text-gray-300">
+          <li className="flex items-start gap-3">
+            <span className="mt-1 w-3 h-3 rounded-full bg-gray-400 flex-shrink-0" />
+            <span><strong>Envoyé</strong>: remis à Resend. Rien ne dit encore que le serveur du client l&apos;a pris.</span>
+          </li>
+          <li className="flex items-start gap-3">
+            <span className="mt-1 w-3 h-3 rounded-full bg-blue-500 flex-shrink-0" />
+            <span><strong>Accepté par le serveur du destinataire</strong>: le serveur du client a dit oui. Certains
+              serveurs (Microsoft 365, Google Workspace) acceptent d&apos;abord, puis rejettent quelques secondes ou
+              minutes plus tard. L&apos;écran surveille donc encore 3 minutes après un envoi.</span>
+          </li>
+          <li className="flex items-start gap-3">
+            <span className="mt-1 w-3 h-3 rounded-full bg-green-500 flex-shrink-0" />
+            <span><strong>Livré</strong>: accepté et aucun rejet signalé.</span>
+          </li>
+          <li className="flex items-start gap-3">
+            <span className="mt-1 w-3 h-3 rounded-full bg-red-500 flex-shrink-0" />
+            <span><strong>Rejeté</strong> (avec la raison): le client ne l&apos;a <strong>pas</strong> reçu. Un courriel
+              d&apos;alerte arrive au bureau. Un rejet n&apos;est jamais effacé par un « livré » qui arriverait après coup.</span>
+          </li>
+        </ul>
+        <SubTitle>Quoi faire après un rejet</SubTitle>
+        <Steps items={[
+          <>Lire la raison affichée (ex. « 550 5.7.1 … rejected by organization policy » = le serveur du client refuse
+            notre courriel; « address does not exist » = mauvaise adresse). Au besoin, demander au client une autre adresse.</>,
+          <>Corriger l&apos;adresse dans la fiche client (Clients → Modifier).</>,
+          <>Si le rejet est <strong>dur</strong> (adresse inexistante, politique de l&apos;organisation), Resend a sûrement mis
+            l&apos;adresse dans sa liste <ExtLink href={RESEND_SUPPRESSIONS}>Suppressions</ExtLink>. <strong>La retirer avant de
+            renvoyer</strong>, sinon le renvoi rebondit tout de suite sans jamais partir vers le client.</>,
+          <>Renvoyer: bouton rouge « Renvoyer » dans la liste des BT/BL, « Renvoyer » dans l&apos;onglet Factures,
+            « Envoyer le relevé… » dans l&apos;état de compte, « Renvoyer » dans la fenêtre BCC. La surveillance de 3 minutes repart.</>,
+        ]} />
+        <SubTitle>Brancher le webhook Resend (une fois, pour les rejets tardifs)</SubTitle>
+        <p className="text-sm text-gray-700 dark:text-gray-300 mb-2">
+          Sans webhook, l&apos;app interroge Resend elle-même pendant les 3 minutes qui suivent un envoi (et à chaque
+          ouverture d&apos;une liste). Avec le webhook, Resend prévient l&apos;app dès qu&apos;un courriel est livré ou
+          rejeté, même des heures plus tard, et le bureau reçoit l&apos;alerte sans que personne ait l&apos;écran ouvert.
+        </p>
+        <Steps items={[
+          <>Dans <ExtLink href={RESEND_WEBHOOKS}>Resend → Webhooks</ExtLink>, « Add Webhook ». URL:
+            <code className="ml-1 px-1 rounded bg-gray-100 dark:bg-gray-700 text-xs break-all">{WEBHOOK_URL}</code></>,
+          <>Cocher les événements <strong>email.sent, email.delivered, email.delivery_delayed, email.bounced,
+            email.complained, email.failed</strong>, puis enregistrer. Resend affiche un « Signing secret » qui commence
+            par <code className="px-1 rounded bg-gray-100 dark:bg-gray-700 text-xs">whsec_</code>: le copier.</>,
+          <>Dans <ExtLink href={VERCEL_DASHBOARD}>Vercel</ExtLink> → projet → Settings → Environment Variables, ajouter
+            <code className="mx-1 px-1 rounded bg-gray-100 dark:bg-gray-700 text-xs">RESEND_WEBHOOK_SECRET</code>
+            avec cette valeur, type <strong>Sensitive</strong>, puis redéployer (Deployments → ⋯ → Redeploy).</>,
+          <>Vérifier: dans Resend → Webhooks → le webhook → « Send test event », la réponse doit être 200. Tant que la
+            variable manque, l&apos;app répond 503 et ignore les appels (aucun risque).</>,
+        ]} />
+        <Note tone="info">
+          Le journal des envois (table <code>email_sends</code>) est dans la sauvegarde quotidienne. Il ne contient
+          que les adresses et le sort du courriel, jamais le contenu ni le PDF. Les envois faits avant le 2026-12-22
+          n&apos;ont pas de pastille.
+        </Note>
+      </Card>
+
       <Card id="liens" icon={BookOpen} title="Liens utiles et documentation">
         <ul className="space-y-3 text-sm text-gray-700 dark:text-gray-300">
           <li>
@@ -292,6 +364,10 @@ export default function InfoPanel() {
           <li>
             <ExtLink href={VERCEL_DASHBOARD}>Dashboard Vercel</ExtLink>
             <span className="block text-gray-600 dark:text-gray-400">Hébergement de l&apos;application, déploiements, variables (secrets), rapports automatiques (crons).</span>
+          </li>
+          <li>
+            <ExtLink href={RESEND_DASHBOARD}>Dashboard Resend</ExtLink>
+            <span className="block text-gray-600 dark:text-gray-400">Courriels envoyés (sort de chacun, raison d&apos;un rejet), webhooks, liste Suppressions.</span>
           </li>
           <li>
             <ExtLink href={GITHUB_REPO}>Dépôt GitHub</ExtLink>

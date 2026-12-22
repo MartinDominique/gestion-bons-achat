@@ -5,9 +5,11 @@
  *              - Permet d'ajouter un délai de livraison par article
  *              - Sélection des destinataires email (contacts client)
  *              - Génère un PDF BCC et l'envoie par email via l'API
- * @version 1.8.1
- * @date 2026-11-28
+ * @version 1.9.0
+ * @date 2026-12-22
  * @changelog
+ *   1.9.0 - Suivi de livraison: après l'envoi, suivi actif 3 min (EmailDeliveryStatus); pastille du statut
+ *           (Livré / Rejeté + raison) sur chaque BCC de l'historique (par identifiant Resend)
  *   1.8.1 - Fusion des items non-inventaire dans `products` (un seul type de produit): ne lit plus que la table `products`
  *   1.8.0 - Fix inventaire: « En Main » affichait le stock BRUT (stock_qty) même si ce stock était
  *           déjà réservé sur un BT/BL non signé d'un autre dossier (ex. 151 m de fil « en main »
@@ -36,6 +38,9 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { supabase } from '../../lib/supabase';
 import { X, Send, Loader2, Mail, Package, AlertCircle, FileText, Plus, Trash2, Clock, CheckCircle, ChevronDown, ChevronUp, RefreshCw } from 'lucide-react';
+import EmailDeliveryStatus from '../email/EmailDeliveryStatus';
+import EmailStatusBadge from '../email/EmailStatusBadge';
+import { useEmailSendsByResendIds } from '../email/useEmailSendStatuses';
 
 const BCCConfirmationModal = ({ isOpen, onClose, purchaseOrder, items: baItems, supplierPurchases, onBCCSent, onQuantityChange }) => {
   // États du formulaire BCC
@@ -50,6 +55,8 @@ const BCCConfirmationModal = ({ isOpen, onClose, purchaseOrder, items: baItems, 
 
   // État pour déplier/replier l'historique BCC
   const [expandedHistory, setExpandedHistory] = useState({});
+  // Statut de livraison de chaque BCC déjà envoyé (journal email_sends, par identifiant Resend)
+  const historySends = useEmailSendsByResendIds((purchaseOrder?.bcc_history || []).map(e => e.message_id).filter(Boolean));
 
   // Données du client
   const [clientData, setClientData] = useState(null);
@@ -401,6 +408,8 @@ const BCCConfirmationModal = ({ isOpen, onClose, purchaseOrder, items: baItems, 
         success: true,
         message: `Confirmation envoyee a ${recipientEmails.join(', ')}`,
         messageId: result.messageId,
+        emailSend: { ...(result.email_send || {}), recipients: recipientEmails.join(', ') },
+        warning: result.warning || null,
       });
 
       // Notifier le parent pour rafraîchir les données (compteur BCC, historique, fichiers)
@@ -501,6 +510,13 @@ const BCCConfirmationModal = ({ isOpen, onClose, purchaseOrder, items: baItems, 
             <div className="bg-green-50 dark:bg-green-900/20 border border-green-200 dark:border-green-700 text-green-700 dark:text-green-300 px-4 py-3 rounded-lg">
               <p className="font-medium">Confirmation envoyee avec succes!</p>
               <p className="text-sm mt-1">{sendResult.message}</p>
+              <EmailDeliveryStatus
+                className="mt-3"
+                resendId={sendResult.emailSend?.resend_id || sendResult.messageId || null}
+                recipients={sendResult.emailSend?.recipients}
+                documentLabel={sendResult.emailSend?.document_label}
+                journalWarning={sendResult.emailSend?.journal_warning}
+              />
               <button
                 onClick={onClose}
                 className="mt-3 bg-green-600 text-white px-4 py-2 rounded-lg text-sm hover:bg-green-700"
@@ -534,6 +550,7 @@ const BCCConfirmationModal = ({ isOpen, onClose, purchaseOrder, items: baItems, 
                           <ChevronDown className="w-3.5 h-3.5 flex-shrink-0 text-amber-600 dark:text-amber-400" />
                         )}
                         <span className="font-bold text-amber-900 dark:text-amber-200">BCC #{idx + 1}</span>
+                        <EmailStatusBadge send={historySends[entry.message_id]} />
                         <Clock className="w-3 h-3 flex-shrink-0 ml-1" />
                         <span className="font-medium">
                           {new Date(entry.sent_at).toLocaleDateString('fr-CA', {

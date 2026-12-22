@@ -17,9 +17,11 @@
  *                (snapshot figé: date du relevé, destinataires, solde, intérêts facturés ou
  *                non, factures incluses avec leur retard, chemin du PDF horodaté). Un aperçu
  *                n'est jamais enregistré. Lu par /api/statements/[clientId]/history
- * @version 1.9.0
- * @date 2026-12-19
+ * @version 1.10.0
+ * @date 2026-12-22
  * @changelog
+ *   1.10.0 - Suivi de livraison: courriel journalisé dans `email_sends` avec l'identifiant Resend
+ *            (document = ligne statement_sends; lib/services/email-log.js); réponse `email_send`
  *   1.9.0 - Historique des relevés envoyés: ligne `statement_sends` écrite après l'envoi Resend
  *           (best-effort: un raté d'écriture n'annule pas l'envoi, `history_saved:false` +
  *           warning renvoyés); PDF d'un envoi réel stocké sous un nom horodaté (plus d'écrasement
@@ -53,6 +55,7 @@ import { supabaseAdmin } from '../../../../../lib/supabaseAdmin';
 import { buildStatement } from '../../../../../lib/services/statement-data';
 import { lateInterestNotice } from '../../../../../lib/constants/paymentTerms';
 import { getRequestUser } from '../../../../../lib/auth/server';
+import { recordEmailSend, journalWarning } from '../../../../../lib/services/email-log';
 
 const { Resend } = require('resend');
 const { jsPDF } = require('jspdf');
@@ -381,7 +384,7 @@ function generateStatementPDF(statement) {
  * arrivent ensuite. Best-effort: ne lève jamais (l'envoi est déjà parti).
  * @param {object} statement - relevé construit par buildStatement()
  * @param {object} opts - { emails, cc, chargeInterest, pdfPath }
- * @returns {Promise<boolean>} true si la ligne est écrite
+ * @returns {Promise<{ saved: boolean, id: number|null }>} ligne écrite (id) ou non
  */
 async function recordStatementSend(statement, { emails, cc, chargeInterest, pdfPath }) {
   try {
@@ -415,15 +418,15 @@ async function recordStatementSend(statement, { emails, cc, chargeInterest, pdfP
       pdf_path: pdfPath,
       user_id: user?.id || null,
     };
-    const { error } = await supabaseAdmin.from('statement_sends').insert(row).select('id').single();
+    const { data, error } = await supabaseAdmin.from('statement_sends').insert(row).select('id').single();
     if (error) {
       console.error('Historique des relevés non enregistré:', error.message);
-      return false;
+      return { saved: false, id: null };
     }
-    return true;
+    return { saved: true, id: data?.id ?? null };
   } catch (e) {
     console.error('Historique des relevés non enregistré:', e.message);
-    return false;
+    return { saved: false, id: null };
   }
 }
 
@@ -459,6 +462,8 @@ export async function POST(request, { params }) {
     let emailAddresses = [];
     let savedEmails = [];
     let historySaved = false;
+    let resendId = null;
+    let emailJournal = null;
     if (!print_only) {
       if (customEmails && customEmails.length > 0) {
         emailAddresses = customEmails.filter(Boolean);
@@ -597,11 +602,26 @@ export async function POST(request, { params }) {
       }
 
       // Historique: trace figée de ce qui vient d'être envoyé (jamais bloquant)
-      historySaved = await recordStatementSend(statement, {
+      const history = await recordStatementSend(statement, {
         emails: emailAddresses,
         cc: process.env.COMPANY_EMAIL || null,
         chargeInterest,
         pdfPath,
+      });
+      historySaved = history.saved;
+
+      // Journal des envois (suivi de livraison par identifiant Resend; erreur VÉRIFIÉE)
+      resendId = result.data?.id || null;
+      emailJournal = await recordEmailSend(supabaseAdmin, {
+        documentType: 'statement',
+        documentId: history.id,
+        documentNumber: `État de compte au ${statement.statementDate}`,
+        clientId: statement.client.id,
+        clientName: statement.client.name,
+        recipients: emailAddresses,
+        cc: emailConfig.cc || [],
+        subject: emailConfig.subject,
+        resendId,
       });
     }
 
@@ -620,13 +640,20 @@ export async function POST(request, { params }) {
     const savedNote = savedEmails.length > 0
       ? ` — ${savedEmails.length > 1 ? 'adresses ajoutées' : 'adresse ajoutée'} au dossier client: ${savedEmails.join(', ')}`
       : '';
+    const journalWarn = journalWarning(emailJournal, 'ce relevé');
     return NextResponse.json({
       success: true,
       saved_emails: savedEmails,
       history_saved: historySaved,
       warning: historySaved
-        ? null
+        ? journalWarn
         : 'Relevé envoyé, mais l\'historique des relevés n\'a pas pu être enregistré (voir le journal serveur).',
+      email_send: {
+        resend_id: resendId,
+        journal_saved: !!emailJournal?.ok,
+        journal_warning: journalWarn,
+        document_label: `État de compte au ${formatDateFr(statement.statementDate)}`,
+      },
       message: `État de compte au ${formatDateFr(statement.statementDate)}${
         !chargeInterest && statement.totals.interest > 0 ? ' (sans intérêts de retard)' : ''
       } envoyé à ${emailAddresses.join(', ')}${ccNote}${savedNote}`,

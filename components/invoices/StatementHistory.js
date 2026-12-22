@@ -12,9 +12,11 @@
  *                12 derniers mois d'abord, « Voir tout » pour le reste
  *              - Tablette/cellulaire: cartes, touch targets 44 px
  *              - Données: GET /api/statements/[clientId]/history (chargé par ClientStatementView)
- * @version 1.0.0
- * @date 2026-12-19
+ * @version 1.1.0
+ * @date 2026-12-22
  * @changelog
+ *   1.1.0 - Suivi de livraison: pastille du statut du courriel (Livré / Accepté / Rejeté + raison) sur chaque
+ *           relevé envoyé (prop sendStatuses: { [statement_sends.id]: ligne email_sends })
  *   1.0.0 - Version initiale (demande Martin 2026-12-19: savoir quand et quoi a été envoyé
  *           aux clients qui paient mal, avant de leur charger des intérêts)
  */
@@ -27,6 +29,7 @@ import {
 } from 'lucide-react';
 import { paymentMethodLabel } from '../../lib/constants/paymentMethods';
 import { paymentDelay, delayLabel } from '../../lib/utils/paymentDelay';
+import EmailStatusBadge from '../email/EmailStatusBadge';
 
 const fmtCurrency = (amount) =>
   new Intl.NumberFormat('fr-CA', { style: 'currency', currency: 'CAD' }).format(amount || 0);
@@ -79,7 +82,7 @@ function SendSummary({ s }) {
   );
 }
 
-function SendRow({ s, onPdf, pdfBusy }) {
+function SendRow({ s, onPdf, pdfBusy, emailSend }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="rounded-lg border border-indigo-200 dark:border-indigo-900/60 bg-white dark:bg-gray-800">
@@ -98,6 +101,7 @@ function SendRow({ s, onPdf, pdfBusy }) {
               Envoyé le {fmtDateTime(s.sent_at)}
             </span>
             <span className="text-xs text-gray-500 dark:text-gray-400">· relevé au {fmtDate(s.statement_date)}</span>
+            <EmailStatusBadge send={emailSend} />
           </div>
           <div className="text-xs text-gray-600 dark:text-gray-400 truncate">
             À: {s.sent_to.length > 0 ? s.sent_to.join(', ') : '—'}
@@ -224,8 +228,9 @@ function PaymentRow({ p }) {
  * @param {string|null} props.error
  * @param {(sendId:number)=>void} props.onOpenPdf
  * @param {number|null} props.pdfBusy - id de l'envoi dont le PDF se charge
+ * @param {object} [props.sendStatuses] - { [statement_sends.id]: ligne email_sends } (suivi de livraison)
  */
-export default function StatementHistory({ history, loading, error, onOpenPdf, pdfBusy }) {
+export default function StatementHistory({ history, loading, error, onOpenPdf, pdfBusy, sendStatuses = {} }) {
   const [showSends, setShowSends] = useState(false);
   const [showPayments, setShowPayments] = useState(false);
   const [allSends, setAllSends] = useState(false);
@@ -286,7 +291,7 @@ export default function StatementHistory({ history, loading, error, onOpenPdf, p
                 </p>
               ) : (
                 <>
-                  {recentSends.map(s => <SendRow key={s.id} s={s} onPdf={onOpenPdf} pdfBusy={pdfBusy} />)}
+                  {recentSends.map(s => <SendRow key={s.id} s={s} onPdf={onOpenPdf} pdfBusy={pdfBusy} emailSend={sendStatuses[s.id]} />)}
                   {!allSends && recentSends.length < sends.length && (
                     <button
                       type="button"

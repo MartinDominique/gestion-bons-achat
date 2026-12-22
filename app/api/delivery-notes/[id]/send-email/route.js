@@ -1,9 +1,16 @@
 /**
  * @file app/api/delivery-notes/[id]/send-email/route.js
  * @description API pour envoyer un BL par email (envoi manuel)
- * @version 1.5.0
- * @date 2026-12-18
+ *              Suivi de livraison: chaque courriel remis à Resend est journalisé dans `email_sends`
+ *              (lib/services/email-log.js) avec son identifiant Resend; réponse `email_send`.
+ * @version 1.6.0
+ * @date 2026-12-22
  * @changelog
+ *   1.6.0 - FIX: la mise à jour « sent » écrivait des colonnes qui N'EXISTENT PAS dans delivery_notes en
+ *           production (email_sent_at, email_sent_to, email_message_id, auto_send_success: déclarées dans
+ *           la migration 20260212 mais absentes de la base) → UPDATE refusé en silence, BL resté « pending_send »
+ *           après un envoi manuel, et GET en 404. Statut seul écrit et vérifié; identifiant Resend et
+ *           destinataires dans le journal `email_sends` (erreur d'insert remontée dans `email_send.journal_warning`)
  *   1.5.0 - Sécurité: accès par jeton du lien de signature (?k=public_token), session ou secret cron; refus 401 sinon (audit 2026-12-18)
  *   1.4.0 - Produits assemblés (kits): la ligne d'un kit est remplacée par ses composantes à la sortie de stock (lib/services/product-kits.js)
  *   1.3.2 - Client Supabase créé avec `fetch` sans cache (lib/supabaseFetch.js): Next.js 14 pouvait servir ses lectures depuis le Data Cache figé
@@ -23,6 +30,7 @@ import { createClient } from '@supabase/supabase-js';
 import { noStoreFetch } from '../../../../../lib/supabaseFetch';
 import { DeliveryNoteEmailService } from '../../../../../lib/services/email-service.js';
 import { expandMaterialsWithKits } from '../../../../../lib/services/product-kits';
+import { recordEmailSend, journalWarning, latestSendsByDocument } from '../../../../../lib/services/email-log';
 
 const supabaseAdmin = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL,
@@ -135,17 +143,27 @@ export async function POST(request, { params }) {
       return NextResponse.json({ error: result.error || 'Erreur lors de l\'envoi' }, { status: 500 });
     }
 
-    // 6. Mettre à jour le statut
-    await supabaseAdmin
+    // 6. Mettre à jour le statut (delivery_notes n'a PAS de colonnes email_*: voir 1.6.0)
+    const { error: updateError } = await supabaseAdmin
       .from('delivery_notes')
-      .update({
-        status: 'sent',
-        email_sent_at: new Date().toISOString(),
-        email_sent_to: emailToSend,
-        email_message_id: result.messageId,
-        auto_send_success: true
-      })
+      .update({ status: 'sent' })
       .eq('id', deliveryNoteId);
+    if (updateError) {
+      console.error('⚠️ Erreur mise à jour statut BL "sent":', updateError.message);
+    }
+
+    // 6a. Journal des envois (identifiant Resend, destinataires — suivi de livraison)
+    const journal = await recordEmailSend(supabaseAdmin, {
+      documentType: 'delivery_note',
+      documentId: deliveryNoteId,
+      documentNumber: deliveryNote.bl_number,
+      clientId: deliveryNote.client_id,
+      clientName: deliveryNote.client?.name || deliveryNote.client_name || null,
+      recipients: emailToSend,
+      cc: finalCcEmails,
+      subject: `Bon de Livraison ${deliveryNote.bl_number}`,
+      resendId: result.messageId || null,
+    });
 
     // 7. Déduire l'inventaire
     // Vérifier si l'inventaire a déjà été déduit (via complete-signature)
@@ -286,12 +304,22 @@ export async function POST(request, { params }) {
       }
     }
 
+    const statusWarning = updateError
+      ? `Courriel envoyé, mais le statut « envoyé » du BL n'a pas été enregistré (${updateError.message}). NE PAS renvoyer: actualiser la liste.`
+      : null;
     return NextResponse.json({
       success: true,
       message: 'Email envoyé avec succès',
       messageId: result.messageId,
       sentTo: emailToSend,
-      ccEmails: finalCcEmails
+      ccEmails: finalCcEmails,
+      status_updated: !updateError,
+      warning: statusWarning || journalWarning(journal, `le BL ${deliveryNote.bl_number}`),
+      email_send: {
+        resend_id: result.messageId || null,
+        journal_saved: journal.ok,
+        journal_warning: journalWarning(journal, `le BL ${deliveryNote.bl_number}`),
+      },
     });
 
   } catch (error) {
@@ -314,15 +342,24 @@ export async function GET(request, { params }) {
       return NextResponse.json({ error: 'ID invalide' }, { status: 400 });
     }
 
+    // delivery_notes n'a pas de colonnes email_*: le dernier envoi vient du journal `email_sends`
     const { data: deliveryNote, error } = await supabaseAdmin
       .from('delivery_notes')
-      .select('id, bl_number, status, email_sent_at, email_sent_to, email_message_id, auto_send_success')
+      .select('id, bl_number, status')
       .eq('id', parseInt(id))
       .single();
 
     if (error) {
       return NextResponse.json({ error: 'Bon de livraison introuvable' }, { status: 404 });
     }
+
+    const lastSend = (await latestSendsByDocument(supabaseAdmin, 'delivery_note', [deliveryNote.id])).byDocument?.[deliveryNote.id] || null;
+    deliveryNote.email_sent_at = lastSend?.sent_at || null;
+    deliveryNote.email_sent_to = Array.isArray(lastSend?.recipients) ? lastSend.recipients.join(', ') : null;
+    deliveryNote.email_message_id = lastSend?.resend_id || null;
+    deliveryNote.auto_send_success = deliveryNote.status === 'sent';
+    deliveryNote.delivery_status = lastSend?.status || null;
+    deliveryNote.delivery_status_detail = lastSend?.status_detail || null;
 
     return NextResponse.json({
       id: deliveryNote.id,

@@ -6,9 +6,12 @@
  *              - Actions: modifier, supprimer, envoyer
  *              - Statistiques combinées
  *              - Badge BO et indicateur BL de suivi
- * @version 2.11.0
- * @date 2026-12-11
+ * @version 2.12.0
+ * @date 2026-12-22
  * @changelog
+ *   2.12.0 - Suivi de livraison des courriels: pastille du dernier envoi sur chaque BT/BL envoyé (Livré / Accepté /
+ *            Rejeté + raison, journal email_sends); bouton « Renvoyer le courriel » quand le dernier envoi est
+ *            rejeté (adresse corrigeable), puis suivi actif 3 min (EmailDeliveryStatus)
  *   2.11.0 - « Imprimer » d'un BL expédié sans signature ouvre la page d'aperçu /expedition (impression directe)
  *   2.10.0 - BL: bouton « Imprimer » (PDF du BL, bordereau pliable si expédié sans signature) sur
  *            tout BL finalisé (signé / en attente / envoyé), tableau desktop + cartes mobile (44 px);
@@ -40,12 +43,65 @@ import { Plus, Calendar, Clock, User, FileText, Trash2, Send, Search, Truck, Pac
 import ConnectionStatus from '../../components/ConnectionStatus';
 import { invoiceIndicator, isDeduction, DEDUCTION_LABEL } from '../../lib/constants/deduction';
 import { rowClick, ROW_CLICK_CLASS } from '../../lib/utils/rowClick';
+import EmailDeliveryStatus from '../../components/email/EmailDeliveryStatus';
+import EmailStatusBadge from '../../components/email/EmailStatusBadge';
+import { useEmailSendStatuses } from '../../components/email/useEmailSendStatuses';
+import { isErrorStatus } from '../../lib/utils/emailStatus';
 
 export default function BonsTravailPage() {
   const [workOrders, setWorkOrders] = useState([]);
   const [deliveryNotes, setDeliveryNotes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState({});
+
+  // Suivi de livraison des courriels (journal email_sends): dernier envoi par BT / BL envoyé
+  const sentBtIds = useMemo(() => workOrders.filter(w => ['sent', 'completed'].includes(w.status)).map(w => w.id), [workOrders]);
+  const sentBlIds = useMemo(() => deliveryNotes.filter(d => d.status === 'sent').map(d => d.id), [deliveryNotes]);
+  const { byDocument: btSends, reload: reloadBtSends } = useEmailSendStatuses('work_order', sentBtIds);
+  const { byDocument: blSends, reload: reloadBlSends } = useEmailSendStatuses('delivery_note', sentBlIds);
+  const [lastEmailSend, setLastEmailSend] = useState(null);
+  const emailSendFor = (item) => (item._type === 'bl' ? blSends[item.id] : btSends[item.id]);
+  const lastSendRejected = (item) => { const s = emailSendFor(item); return !!s && isErrorStatus(s.status); };
+
+  // Renvoyer le courriel d'un BT/BL dont le dernier envoi a été rejeté (adresse corrigeable)
+  const handleResendEmail = async (item) => {
+    const prev = emailSendFor(item);
+    const suggested = Array.isArray(prev?.recipients) && prev.recipients.length > 0
+      ? prev.recipients.join(', ')
+      : (Array.isArray(item.recipient_emails) ? item.recipient_emails.filter(e => typeof e === 'string' && !e.startsWith('__fields:')).join(', ') : '');
+    const typed = window.prompt(
+      `Renvoyer ${item._number} par courriel.\n\nLe dernier envoi a été rejeté${prev?.status_detail ? `: ${prev.status_detail}` : ''}.\n`
+      + 'Vérifiez ou corrigez l\'adresse (plusieurs adresses séparées par des virgules). Si le rejet est dur, retirez d\'abord l\'adresse de la liste Suppressions de Resend.',
+      suggested
+    );
+    if (typed === null) return;
+    const emails = typed.split(',').map(e => e.trim()).filter(Boolean);
+    if (emails.length === 0) { alert('Aucune adresse saisie.'); return; }
+    const key = `${item._type}-${item.id}`;
+    setActionLoading(prev => ({ ...prev, [key]: 'sending' }));
+    try {
+      const url = item._type === 'bl' ? `/api/delivery-notes/${item.id}/send-email` : `/api/work-orders/${item.id}/send-email`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ clientEmail: emails, sendToBureau: true }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.error) { alert('Renvoi impossible: ' + (data.error || data.details || `erreur ${res.status}`)); return; }
+      if (data.warning) alert(data.warning);
+      setLastEmailSend({
+        ...(data.email_send || {}),
+        recipients: emails.join(', '),
+        document_label: item._number,
+        at: Date.now(),
+      });
+      fetchData();
+    } catch (err) {
+      alert('Renvoi impossible: ' + (err.message || err));
+    } finally {
+      setActionLoading(prev => { const n = { ...prev }; delete n[key]; return n; });
+    }
+  };
   const [searchTerm, setSearchTerm] = useState(() => {
     if (typeof window !== 'undefined') {
       return sessionStorage.getItem('bt-search-term') || '';
@@ -613,6 +669,30 @@ export default function BonsTravailPage() {
           )}
         </div>
 
+        {/* Suivi de livraison du dernier courriel renvoyé depuis la liste (3 min) */}
+        {lastEmailSend && (
+          <div className="mb-4 flex items-start gap-2">
+            <EmailDeliveryStatus
+              key={lastEmailSend.resend_id || lastEmailSend.at}
+              resendId={lastEmailSend.resend_id}
+              recipients={lastEmailSend.recipients}
+              documentLabel={lastEmailSend.document_label}
+              journalWarning={lastEmailSend.journal_warning}
+              onStatus={() => { reloadBtSends(); reloadBlSends(); }}
+              className="flex-1"
+            />
+            <button
+              type="button"
+              onClick={() => setLastEmailSend(null)}
+              className="min-h-[44px] min-w-[44px] px-2 rounded-lg text-gray-500 hover:bg-gray-100 dark:hover:bg-gray-800"
+              title="Masquer le suivi"
+              aria-label="Masquer le suivi"
+            >
+              ×
+            </button>
+          </div>
+        )}
+
         {/* Liste */}
         <div className="bg-white/70 dark:bg-gray-800/70 backdrop-blur-sm rounded-xl shadow-lg dark:shadow-gray-950/50 border border-white/50 dark:border-gray-700/50 overflow-hidden">
           {filteredItems.length === 0 ? (
@@ -731,8 +811,24 @@ export default function BonsTravailPage() {
                           <span className={`inline-flex px-2 py-0.5 text-xs font-semibold rounded-full ${getStatusColor(item.status)}`}>
                             {getStatusLabel(item.status)}
                           </span>
+                          <EmailStatusBadge send={emailSendFor(item)} showLabel={false} />
                         </div>
                       </div>
+                      {lastSendRejected(item) && (
+                        <div className="mb-2 flex items-center justify-between gap-2 rounded-lg bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 px-2 py-1.5">
+                          <span className="text-xs text-red-800 dark:text-red-200 min-w-0 truncate" title={emailSendFor(item)?.status_detail || ''}>
+                            Courriel rejeté{emailSendFor(item)?.status_detail ? `: ${emailSendFor(item).status_detail}` : ''}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleResendEmail(item)}
+                            disabled={actionLoading[`${item._type}-${item.id}`] === 'sending'}
+                            className="min-h-[44px] px-3 rounded-lg text-xs font-semibold bg-red-600 text-white hover:bg-red-700 disabled:opacity-50 flex items-center gap-1 flex-shrink-0"
+                          >
+                            <Send size={14} /> Renvoyer
+                          </button>
+                        </div>
+                      )}
 
                       {/* Ligne 2: Client */}
                       <div className="flex items-center text-sm text-gray-700 dark:text-gray-300 mb-1">
@@ -860,9 +956,12 @@ export default function BonsTravailPage() {
                             )}
                           </td>
                           <td className="px-6 py-4 whitespace-nowrap">
-                            <span className={`inline-flex px-3 py-1 text-xs font-semibold rounded-full ${getStatusColor(item.status)}`}>
-                              {getStatusLabel(item.status)}
-                            </span>
+                            <div className="flex flex-col items-start gap-1">
+                              <span className={`inline-flex px-3 py-1 text-xs font-semibold rounded-full ${getStatusColor(item.status)}`}>
+                                {getStatusLabel(item.status)}
+                              </span>
+                              <EmailStatusBadge send={emailSendFor(item)} />
+                            </div>
                           </td>
                           <td className="px-6 py-4 text-sm text-gray-600 dark:text-gray-400 w-48">
                             <div title={item._description || 'Aucune description'} className="cursor-pointer">
@@ -871,6 +970,17 @@ export default function BonsTravailPage() {
                           </td>
                           <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                             <div className="flex items-center justify-end space-x-2">
+                              {lastSendRejected(item) && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleResendEmail(item)}
+                                  disabled={actionLoading[key] === 'sending'}
+                                  className="bg-red-600 text-white hover:bg-red-700 p-2 rounded-lg transition-all duration-200 disabled:opacity-50 flex items-center gap-1 text-xs font-semibold"
+                                  title={`Dernier courriel rejeté${emailSendFor(item)?.status_detail ? `: ${emailSendFor(item).status_detail}` : ''} — renvoyer`}
+                                >
+                                  <Send size={16} /> Renvoyer
+                                </button>
+                              )}
                               {canPrintBL(item) && (
                                 <button
                                   type="button"

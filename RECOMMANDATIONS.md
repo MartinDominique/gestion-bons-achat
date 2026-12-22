@@ -3725,4 +3725,57 @@ droite à 2 boîtiers. Test réel sur tablette à faire par Martin.
 
 ---
 
+## Courriels clients — Suivi de livraison (journal Resend, webhook, rejets tardifs) ✅ COMPLETE (2026-12-22)
+
+**Demande de Martin (2026-12-22):** audit du suivi de livraison des courriels envoyés aux clients, après un bug vu
+dans une autre app (facture rebondie affichée « livrée »). Deux causes à vérifier: journal d'envoi jamais écrit
+(insertion qui échoue en silence) et rejet tardif (le serveur du client accepte puis rejette; Resend passe de
+`delivered` à `bounced`; l'écran s'était arrêté au premier « livré »).
+
+**Diagnostic (preuves en base, projet Supabase de production):**
+- [x] Inventaire des envois clients: BT (`send-email`, `complete-signature`, `auto-send.js`), BL (`send-email`,
+  `delivery-note-finalize.js`), Facture, État de compte, BCC. Soumissions = `mailto:` (hors Resend). Rapports,
+  backup, comptable = internes
+- [x] **BL: journal jamais écrit.** `delivery_notes.email_sent_at / email_sent_to / email_message_id / auto_send_success`
+  déclarées dans `20260212_create_delivery_notes.sql` mais **absentes en production** (`information_schema.columns`;
+  `BEGIN; UPDATE delivery_notes SET email_sent_at = now() …; ROLLBACK` → `42703 column does not exist`; le même
+  UPDATE sur `work_orders` passe). Conséquences: envoi manuel d'un BL → erreur non vérifiée → BL resté `pending_send`
+  et courriel pourtant parti (risque de renvoi en double); `GET /api/delivery-notes/[id]/send-email` → 404
+- [x] **Factures**: `sent_at` seulement, aucun id Resend. **État de compte**: `statement_sends` sans id Resend
+  (0 ligne à ce jour; insertion reproduisant `recordStatementSend()` en `ROLLBACK`: OK, NOT NULL sans défaut =
+  `client_id`, `statement_date`, tous fournis). **BT**: `work_orders.email_message_id` (252 lignes). **BCC**:
+  `bcc_history[].message_id`
+- [x] **Aucun webhook Resend**, aucune variable `RESEND_WEBHOOK_SECRET`, aucun suivi de rejet: « envoyé » signifie
+  « l'API Resend a répondu 200 ». Un rejet immédiat ou tardif n'était visible nulle part
+- [x] Interface: aucun suivi après envoi (toast 3 s), aucun statut dans le dossier client / les listes, pas de
+  renvoi possible pour BT/BL depuis la liste
+
+**Correctifs:**
+- [x] `supabase/migrations/20261222b_create_email_sends.sql` — table `email_sends` (une seule colonne NOT NULL sans
+  défaut: `document_type`), RLS authenticated, anon révoqué. **Migration inévitable** (journal par id Resend commun à
+  5 types de documents); tout le code tolère son absence
+- [x] `lib/services/email-log.js` — `recordEmailSend()` (insertion vérifiée, erreur remontée en `warning`),
+  `applyEmailEvent()` (idempotent, **jamais de rétrogradation**: bounced/complained/failed terminaux),
+  `checkWithResend()` (GET /emails/{id}, même règle), `notifyOfficeOfRejection()`
+- [x] `lib/utils/emailStatus.js` + tests, `lib/utils/svixSignature.js` + tests
+- [x] `app/api/webhooks/resend/route.js` + 8 tests (503 sans secret, 401 signature, delivered→bounced + raison + 1
+  alerte, bounced puis delivered ignoré, rejeu, id inconnu, événement non courriel, table absente);
+  `lib/auth/publicApiRoutes.js` v1.1.0
+- [x] `app/api/email-sends/route.js` — statut par document / par client / vérification active
+- [x] Envois journalisés: BT `send-email` v1.6.0, `complete-signature` v1.7.0, `auto-send.js` v1.1.0; BL `send-email`
+  v1.6.0 (**fix** `{status:'sent'}` seul + erreur vérifiée + GET sans colonnes fantômes), `delivery-note-finalize.js`
+  v1.2.0; Facture v1.10.0; État de compte v1.10.0; BCC v1.5.0
+- [x] `components/email/EmailDeliveryStatus.js` (10 s / 3 min, continue après « accepté », libellé « Accepté par le
+  serveur du destinataire », rouge « Rejeté — raison » + rappel Suppressions), `EmailStatusBadge.js`,
+  `useEmailSendStatuses.js`
+- [x] `InvoiceManager.js` v2.12.0 + `InvoiceEditor.js` v2.21.0, `ClientStatementView.js` v1.15.0 (bandeau si dernier
+  relevé rejeté) + `StatementHistory.js` v1.1.0, `BCCConfirmationModal.js` v1.9.0, `bons-travail/page.js` v2.12.0
+  (pastille + « Renvoyer » si rejeté)
+- [x] `InfoPanel.js` v1.1.0 (section « Courriels aux clients » + webhook), backup v3.10.0, README, CLAUDE.md (item 62)
+
+**Reste (Martin):** appliquer la migration; créer le webhook dans Resend + `RESEND_WEBHOOK_SECRET` dans Vercel.
+**Rappel:** après un rejet dur, retirer l'adresse de la liste Suppressions de Resend avant de renvoyer.
+
+---
+
 *Document genere le 2026-02-05, mis a jour le 2026-12-22 par Claude AI*
