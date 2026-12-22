@@ -3654,9 +3654,13 @@ comme gabarit de présentation). Lecture seule: aucune migration, aucun changeme
 - Nom affiché = `statement_name` sinon nom de la fiche (comme l'état de compte), jamais `company` en premier.
 - CSV: séparateur « ; », virgule décimale, sans symbole $ (nombres lisibles par Excel en français), BOM UTF-8.
 
-**Étape 2 (en attente de l'accord de Martin):** PDF sommaire + CSV détail joints au courriel de sauvegarde
-quotidien, en mode « au mieux » (un raté du rapport n'annule jamais le backup). Changement à montrer avant de
-toucher `app/api/cron/backup/route.ts`.
+**Étape 2 ✅ COMPLETE (2026-12-21, montrée puis approuvée par Martin):** PDF sommaire + CSV détail joints au
+courriel de sauvegarde quotidien, à la date du backup, mêmes destinataires, même envoi.
+- [x] `app/api/cron/backup/route.ts` v3.9.0 — `buildAgingAttachments()` (au mieux: un raté du rapport est signalé
+  dans le corps du courriel, le backup reste un succès); ligne « Âge des comptes au … : n clients, n factures,
+  montant dû … » dans le courriel
+- Vérifié sur base simulée: pièces jointes générées (PDF ≈ 218 Ko, CSV ≈ 3 Ko, bien sous la limite Resend de 40 Mo);
+  base en erreur → note « non joint » sans exception. `next build` OK
 
 **Vérifié:** `npm test` (150 tests), `next build`, Playwright 1280 / 820 / 390 (0 débordement, 5 téléchargements).
 
