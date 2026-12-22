@@ -7,9 +7,10 @@
  *                la restauration reste annulable par Ctrl+Z)
  *              - Envoyer le boîtier retenu à la soumission liée (aperçu, puis confirmation)
  *              Les actions qui lisent la base attendent que la disposition soit enregistrée.
- * @version 1.0.0
- * @date 2026-11-26
+ * @version 1.2.0
+ * @date 2026-12-22
  * @changelog
+ *   1.2.0 - Envoi à la soumission: plusieurs boîtiers (un par boîtier de la disposition), quantités manquantes seulement
  *   1.0.0 - Version initiale (Panneau virtuel PR 4)
  */
 import React, { useState, useEffect, useRef, useCallback } from 'react';
@@ -180,7 +181,7 @@ function SendEnclosureModal({ layoutId, onClose, ensureSaved }) {
   const canSend = info && !info.already_present && !done;
   return (
     <Modal
-      title="Envoyer le boîtier à la soumission" onClose={onClose}
+      title={info && info.enclosures.length > 1 ? 'Envoyer les boîtiers à la soumission' : 'Envoyer le boîtier à la soumission'} onClose={onClose}
       footer={(
         <>
           <button type="button" className={`${BTN} flex-1`} onClick={onClose}>{done || !canSend ? 'Fermer' : 'Annuler'}</button>
@@ -202,18 +203,31 @@ function SendEnclosureModal({ layoutId, onClose, ensureSaved }) {
             <div className="text-xs text-gray-600 dark:text-gray-300">{info.submission.description} · {info.submission.lines} ligne{info.submission.lines > 1 ? 's' : ''}</div>
           </div>
           <div>
-            <div className="text-xs text-gray-500 dark:text-gray-400">Boîtier retenu</div>
-            <div className="font-mono font-semibold">{info.enclosure.code}</div>
-            <div className="text-xs text-gray-600 dark:text-gray-300">{info.enclosure.description}</div>
-            <div className="text-xs text-gray-600 dark:text-gray-300">Vendant {money(info.enclosure.selling_price)} · coûtant {money(info.enclosure.cost_price)} · en main {info.enclosure.stock_qty}</div>
+            <div className="text-xs text-gray-500 dark:text-gray-400">Boîtier{info.enclosures.length > 1 ? 's' : ''} retenu{info.enclosures.length > 1 ? 's' : ''}</div>
+            {info.enclosures.map((e) => (
+              <div key={e.code} className="mt-1.5 first:mt-0">
+                <div className="font-mono font-semibold">
+                  {e.wanted > 1 ? `${e.wanted} × ` : ''}{e.code}
+                  {e.already_present && <span className="ml-2 text-xs font-sans font-normal text-green-700 dark:text-green-400">déjà dans la soumission</span>}
+                  {!e.already_present && e.present > 0 && <span className="ml-2 text-xs font-sans font-normal text-amber-700 dark:text-amber-400">{e.present} déjà, {e.to_add} à ajouter</span>}
+                </div>
+                <div className="text-xs text-gray-600 dark:text-gray-300">{e.description}</div>
+                <div className="text-xs text-gray-600 dark:text-gray-300">Vendant {money(e.selling_price)} · coûtant {money(e.cost_price)} · en main {e.stock_qty}</div>
+              </div>
+            ))}
           </div>
           {done ? (
-            <p className="text-green-700 dark:text-green-400 flex gap-2"><CheckCircle2 className="w-4 h-4 flex-shrink-0 mt-0.5" /> Boîtier ajouté à la soumission {done.submission_number}. Nouveau total: {money(done.amount)}.</p>
+            <p className="text-green-700 dark:text-green-400 flex gap-2">
+              <CheckCircle2 className="w-4 h-4 flex-shrink-0 mt-0.5" />
+              <span>
+                {done.added.map((a) => `${a.quantity} × ${a.code}`).join(', ')} ajouté{done.added.length > 1 || done.added[0]?.quantity > 1 ? 's' : ''} à la soumission {done.submission_number}. Nouveau total: {money(done.amount)}.
+              </span>
+            </p>
           ) : info.already_present ? (
-            <p className="text-amber-700 dark:text-amber-400">Ce boîtier est déjà dans la soumission: rien à ajouter.</p>
+            <p className="text-amber-700 dark:text-amber-400">{info.enclosures.length > 1 ? 'Ces boîtiers sont déjà' : 'Ce boîtier est déjà'} dans la soumission: rien à ajouter.</p>
           ) : (
             <p>
-              Une ligne (quantité 1) sera ajoutée à la soumission. Total: {money(info.amount_before)} → <span className="font-semibold">{money(info.amount_after)}</span>.
+              {info.enclosures.filter((e) => e.to_add > 0).map((e) => `${e.to_add} × ${e.code}`).join(', ')} sera ajouté à la soumission. Total: {money(info.amount_before)} → <span className="font-semibold">{money(info.amount_after)}</span>.
               {info.submission.status && info.submission.status !== 'draft' ? ' Attention: cette soumission n\'est plus un brouillon.' : ''}
             </p>
           )}

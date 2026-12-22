@@ -6,21 +6,27 @@
  *              - POST { duplicate_from: id, name? }            → copie d'une disposition
  *                (brouillon, version 1; le lien soumission/BT n'est pas copié)
  *              - POST { from_submission: id }                  → disposition créée depuis une soumission:
- *                les pièces « sur le fond » sont déposées dans la zone « à placer », à droite d'un
- *                fond vide; le reste est classé dans import_report (hors fond, dimensions
+ *                un boîtier par boîtier de la soumission dont la fiche est complète (le premier
+ *                dans les colonnes, les autres dans `boxes`, retenus d'emblée); les pièces « sur le
+ *                fond » et de porte sont déposées dans la zone « à placer », à droite du DERNIER
+ *                boîtier; le reste est classé dans import_report (hors fond, dimensions
  *                manquantes, ignorées)
  *              - GET ?mode=submissions&search=                 → soumissions à proposer (N°, client, description)
  *              Passe par supabaseAdmin (même modèle que panel_specs).
- * @version 1.0.1
- * @date 2026-11-29
+ * @version 1.1.0
+ * @date 2026-12-22
  * @changelog
+ *   1.1.0 - Plusieurs boîtiers: l'import crée un boîtier par boîtier complet de la soumission (la liste recule sans la colonne `boxes` tant que la migration manque)
  *   1.0.1 - Lecture des lignes de la soumission via linesFromSubmission() (partagé avec l'écran « Matériel »)
  *   1.0.0 - Version initiale (Panneau virtuel PR 2)
  */
 
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '../../../lib/supabaseAdmin';
-import { LAYOUT_LIST_COLS, sanitizeLayoutFields, sanitizeItems, buildItemsFromLines, linesFromSubmission } from '../../../lib/services/panel-layouts';
+import {
+  LAYOUT_LIST_COLS, sanitizeLayoutFields, sanitizeItems, buildItemsFromLines, linesFromSubmission,
+  loadSpecsForLines, enclosureBoxesFromLines, pendingTargetFor,
+} from '../../../lib/services/panel-layouts';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -48,13 +54,24 @@ export async function GET(request) {
     }
 
     const rows = [];
+    // Colonne boxes absente (migration 20261222 pas encore passée): la liste se charge quand même, sans les boîtiers supplémentaires
+    let cols = LAYOUT_LIST_COLS;
     for (let page = 0; ; page++) {
-      const { data, error } = await supabaseAdmin
+      let { data, error } = await supabaseAdmin
         .from('panel_layouts')
-        .select(LAYOUT_LIST_COLS)
+        .select(cols)
         .order('updated_at', { ascending: false })
         .order('id', { ascending: true })
         .range(page * 1000, page * 1000 + 999);
+      if (error && page === 0 && /boxes/.test(error.message || '')) {
+        cols = LAYOUT_LIST_COLS.replace(/,\s*boxes\b/, '');
+        ({ data, error } = await supabaseAdmin
+          .from('panel_layouts')
+          .select(cols)
+          .order('updated_at', { ascending: false })
+          .order('id', { ascending: true })
+          .range(0, 999));
+      }
       if (error) throw error;
       rows.push(...(data || []));
       if (!data || data.length < 1000) break;
@@ -80,16 +97,21 @@ export async function POST(request) {
       if (subErr) throw subErr;
       if (!sub) return fail('Soumission introuvable', 404);
       const lines = linesFromSubmission(sub);
-      const plateWidth = 600;
-      const { items, report } = await buildItemsFromLines(lines, plateWidth);
+      // Un boîtier par boîtier complet de la soumission; les pièces à placer vont à droite du dernier
+      const specs = await loadSpecsForLines(lines);
+      const boxes = enclosureBoxesFromLines(lines, specs);
+      const [main, ...extra] = boxes;
+      const { items, report } = await buildItemsFromLines(lines, pendingTargetFor(boxes, specs), specs);
       row = {
         name: (body.name && String(body.name).trim()) || `${sub.submission_number || 'Soumission'} — ${sub.description || sub.client_name || ''}`.slice(0, 120),
         project_code: body.project_code ? String(body.project_code).trim().slice(0, 120) : null,
         client_name: sub.client_name || null,
         submission_id: sub.id,
         submission_number: sub.submission_number || null,
-        plate_width_mm: plateWidth,
-        plate_height_mm: 600,
+        enclosure_code: main.enclosure_code,
+        plate_width_mm: main.plate_width_mm,
+        plate_height_mm: main.plate_height_mm,
+        boxes: extra,
         items: sanitizeItems(items),
         import_report: { ...report, source: 'submission', number: sub.submission_number, lines: lines.length, imported_at: new Date().toISOString() },
         user_id: userId,
@@ -114,9 +136,18 @@ export async function POST(request) {
       row = { ...fields, user_id: userId };
     }
 
-    const { data, error } = await supabaseAdmin.from('panel_layouts').insert(row).select('*').single();
+    let { data, error } = await supabaseAdmin.from('panel_layouts').insert(row).select('*').single();
+    // Colonne boxes absente (migration 20261222 pas encore passée): on crée quand même, à un seul boîtier
+    let warning;
+    if (error && Object.prototype.hasOwnProperty.call(row, 'boxes') && /boxes/.test(error.message || '')) {
+      const { boxes, ...rest } = row;
+      ({ data, error } = await supabaseAdmin.from('panel_layouts').insert(rest).select('*').single());
+      if (!error && Array.isArray(boxes) && boxes.length > 0) {
+        warning = 'Les boîtiers supplémentaires n\'ont pas pu être créés: la migration 20261222_add_panel_layouts_boxes.sql n\'est pas encore appliquée.';
+      }
+    }
     if (error) throw error;
-    return NextResponse.json({ success: true, data });
+    return NextResponse.json({ success: true, data, ...(warning ? { warning } : {}) });
   } catch (error) {
     console.error('Erreur POST panel-layouts:', error);
     return fail('Erreur lors de la création de la disposition', 500, error?.message);

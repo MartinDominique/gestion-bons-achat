@@ -12,10 +12,15 @@
  *              - « À placer (n) »: pièces pas encore sur le fond + rapport de l'import
  *                (dimensions manquantes → compléter la fiche puis ajouter; hors fond; ignorées)
  *              - « Boîtier »: réglages, fond requis, profondeur, chaleur, ventilation
- *                (estimation, formule affichée), boîtiers suggérés et « Choisir ce boîtier »
- * @version 1.6.0
- * @date 2026-12-07
+ *                (estimation, formule affichée), boîtiers suggérés et « Choisir ce boîtier »;
+ *                PLUSIEURS BOÎTIERS: choix du boîtier actif, « + Boîtier », nom, écart avec le
+ *                précédent, « Retirer ce boîtier »; orientation / charnière / 2 portes / arrière
+ *                de porte sont des réglages DU boîtier actif
+ * @version 1.7.0
+ * @date 2026-12-22
  * @changelog
+ *   1.7.0 - Plusieurs boîtiers: sélecteur de boîtier actif, ajout / retrait, nom et écart, « Envoyer dans le
+ *           boîtier… » dans l'onglet Pièce; boîtiers de la soumission listés avec leur état (retenu / à utiliser)
  *   1.6.0 - Vignette de la photo 3 faces dans la bibliothèque et la liste « à placer » (pour reconnaître la pièce)
  *   1.5.0 - Onglet « Boîtier »: case « Boîtier à 2 portes » (pictogramme à 2 portes, charnières des deux côtés)
  *   1.4.0 - Onglet « Boîtier »: le boîtier de la soumission est affiché en haut, avec « Utiliser ce boîtier »
@@ -34,6 +39,7 @@ import PanelSpecPanel, { LengthInput, NumberInput } from '../PanelSpecPanel';
 import { bodyWidthOf, isPiece, ventilation, describeDeficits, hingeEdge, doorOpeningText, isLaidDown, twoDoorText } from '../../../lib/panel/layout';
 import { isSpecPlaceable, isDoorSpec } from '../../../lib/panel/items';
 import { formatLength, PANEL_MOUNTINGS, PANEL_CATEGORIES, PANEL_SOURCES, labelOf, ON_BACKPLATE_MOUNTINGS } from '../../../lib/panel/specs';
+import { MAIN_BOX, MAX_BOXES, boxIdOf, boxTitle } from '../../../lib/panel/boxes';
 
 const INPUT =
   'w-full px-3 py-2 min-h-[44px] border border-gray-300 dark:border-gray-600 rounded-lg text-sm ' +
@@ -60,6 +66,43 @@ function Tab({ id, active, onClick, children }) {
 }
 
 // ---------- Onglet Pièce ----------
+/** Boutons 1 / 2 / 3… pour choisir le boîtier actif (quand il y en a plus d'un). */
+function BoxPicker({ frames, activeBox, onSetActiveBox }) {
+  return (
+    <div className="flex flex-wrap gap-1.5 mb-2" role="group" aria-label="Boîtier actif">
+      {frames.map((f) => (
+        <button
+          key={f.box.id} type="button" onClick={() => onSetActiveBox(f.box.id)} aria-pressed={f.box.id === activeBox.id}
+          className={`min-h-[44px] px-3 rounded-lg border text-sm font-medium ${f.box.id === activeBox.id
+            ? 'bg-teal-600 border-teal-600 text-white' : 'bg-white dark:bg-gray-800 border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700'}`}
+        >
+          {boxTitle(f.box, f.index)}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** « Envoyer dans le boîtier… »: change le boîtier des pièces sélectionnées (même position dans l'autre repère). */
+function MoveToBox({ frames, items, onMoveToBox }) {
+  if (frames.length < 2 || items.length === 0) return null;
+  const ids = new Set(items.map((i) => boxIdOf(i)));
+  const current = ids.size === 1 ? [...ids][0] : '';
+  return (
+    <div className="mt-3">
+      <label className={LABEL}>Boîtier</label>
+      <select
+        value={current} className={INPUT}
+        onChange={(e) => { if (e.target.value) onMoveToBox(items.map((i) => i.id), e.target.value); }}
+      >
+        {current === '' && <option value="">Plusieurs boîtiers…</option>}
+        {frames.map((f) => <option key={f.box.id} value={f.box.id}>{boxTitle(f.box, f.index)}</option>)}
+      </select>
+      <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">Ou glissez la pièce sur le fond de l&apos;autre boîtier.</p>
+    </div>
+  );
+}
+
 function PieceTab(p) {
   const { items, selectedIds, unit, layout, plate } = p;
   const selection = items.filter((i) => selectedIds.includes(i.id));
@@ -98,7 +141,8 @@ function PieceTab(p) {
           <button type="button" className={BTN} onClick={() => p.onAddBasic('duct-h')}><Plus className="w-4 h-4" /> Goulotte horiz.</button>
           <button type="button" className={BTN} onClick={() => p.onAddBasic('duct-v')}><Plus className="w-4 h-4" /> Goulotte vert.</button>
         </div>
-        <div className={H}>Fond de panneau</div>
+        <div className={H}>{p.frames.length > 1 ? `Fond — ${boxTitle(p.activeBox, p.activeIndex)}` : 'Fond de panneau'}</div>
+        {p.frames.length > 1 && <BoxPicker frames={p.frames} activeBox={p.activeBox} onSetActiveBox={p.onSetActiveBox} />}
         <div className="grid grid-cols-2 gap-2">
           <LengthInput label="Largeur" valueMm={plate.w} unit={unit} onChangeMm={(v) => v > 0 && p.onSetPlate(v, plate.h)} />
           <LengthInput label="Hauteur" valueMm={plate.h} unit={unit} onChangeMm={(v) => v > 0 && p.onSetPlate(plate.w, v)} />
@@ -128,6 +172,7 @@ function PieceTab(p) {
           <button type="button" className={BTN} onClick={p.onDuplicate}><Copy className="w-4 h-4" /> Dupliquer</button>
           <button type="button" className={`${BTN} text-red-700 dark:text-red-400 border-red-300 dark:border-red-700`} onClick={p.onRemove}><Trash2 className="w-4 h-4" /> Supprimer</button>
         </div>
+        <MoveToBox frames={p.frames} items={selection} onMoveToBox={p.onMoveToBox} />
       </div>
     );
   }
@@ -177,6 +222,7 @@ function PieceTab(p) {
         type="text" value={i.label || ''} onChange={(e) => set({ label: e.target.value }, 'label')}
         className={INPUT} autoCorrect="on" autoCapitalize="sentences" spellCheck
       />
+      <MoveToBox frames={p.frames} items={[i]} onMoveToBox={p.onMoveToBox} />
 
       {piece && !i.repeated && (
         <div className="mt-3">
@@ -659,30 +705,79 @@ function EnclosurePictogram({ w, h, edge, twoDoors = null }) {
 }
 
 // ---------- Onglet Boîtier & résultat ----------
-function ResultTab({ layout, library, result, unit, plate, enclosure, installed, onSetting, onFitPlate, onChooseEnclosure, onOpenSpec, onSetOrientation, onClearEnclosure }) {
+function ResultTab({
+  layout, library, result, unit, plate, enclosure, installed, onSetting, onFitPlate, onChooseEnclosure, onOpenSpec, onSetOrientation, onClearEnclosure,
+  frames, activeBox, activeIndex, onSetActiveBox, onAddBox, onRemoveBox, onBoxSetting,
+}) {
   if (!result) return null;
   const { need, depth, heat, suggestions } = result;
   const vent = ventilation(heat.watts, Number(layout.delta_t) || 0);
   const both = (mm) => `${formatLength(mm, 'mm')} (${formatLength(mm, 'in')})`;
   const nearest = suggestions.rejected[0];
-  const twoDoors = Number(layout.door_count) === 2;
-  const seamVertical = !isLaidDown(layout.orientation);
-  // Boîtier(s) déjà dans la soumission: offerts d'emblée, sans attendre le calcul
-  const quoted = (layout.import_report?.enclosures || [])
-    .map((e) => ({ line: e, spec: library.find((s) => s.kind === 'enclosure' && s.product_code === e.code) }))
-    .filter((q, k, all) => all.findIndex((o) => o.line.code === q.line.code) === k);
+  const box = activeBox;
+  const several = frames.length > 1;
+  const setBox = (patch, tag) => onBoxSetting(box.id, patch, tag);
+  const twoDoors = Number(box.door_count) === 2;
+  const seamVertical = !isLaidDown(box.orientation);
+  // Boîtier(s) déjà dans la soumission: offerts d'emblée, sans attendre le calcul.
+  // Chaque unité est listée (2 × le même code = 2 lignes), avec le boîtier de la disposition qui la retient
+  const quoted = [];
+  (layout.import_report?.enclosures || []).forEach((e) => {
+    const count = Math.max(1, Math.min(MAX_BOXES, Math.round(Number(e.quantity) || 1)));
+    for (let k = 0; k < count; k++) quoted.push({ line: e, spec: library.find((s) => s.kind === 'enclosure' && s.product_code === e.code) });
+  });
+  const retainedBy = new Set();
+  quoted.forEach((q) => {
+    const f = frames.find((fr) => fr.box.enclosure_code === q.line.code && !retainedBy.has(fr.box.id));
+    if (f) { retainedBy.add(f.box.id); q.retainedBy = f; }
+  });
   return (
     <div>
+      <div className={H} style={{ marginTop: 0 }}>{several ? 'Boîtiers de la disposition' : 'Boîtier'}</div>
+      {several && <BoxPicker frames={frames} activeBox={box} onSetActiveBox={onSetActiveBox} />}
+      <div className="flex gap-2 items-start">
+        <button
+          type="button" className={`${BTN} flex-1`} disabled={frames.length >= MAX_BOXES} onClick={() => onAddBox(null)}
+          title="Ajoute un boîtier à droite (panneau HMI, deuxième panneau jumelé…). Les pièces se glissent d'un fond à l'autre."
+        >
+          <Plus className="w-4 h-4" /> Boîtier à côté
+        </button>
+        {several && box.id !== MAIN_BOX && (
+          <button type="button" className={`${BTN} text-red-700 dark:text-red-400 border-red-300 dark:border-red-700`} onClick={() => onRemoveBox(box.id)}>
+            <Trash2 className="w-4 h-4" /> Retirer
+          </button>
+        )}
+      </div>
+      {!several && (
+        <p className="text-[11px] text-gray-500 dark:text-gray-400 mt-1">Deux panneaux montés côte à côte, ou un panneau HMI à côté du principal: ajoutez un boîtier; chacun a son fond, sa porte et son boîtier retenu.</p>
+      )}
+      {several && (
+        <div className="grid grid-cols-2 gap-2 mt-2">
+          <div>
+            <label className={LABEL}>Nom (ex. HMI)</label>
+            <input
+              type="text" value={box.label || ''} onChange={(e) => setBox({ label: e.target.value.slice(0, 40) }, 'label')}
+              className={INPUT} autoCorrect="off" autoCapitalize="off" spellCheck={false} placeholder={boxTitle({ ...box, label: '' }, activeIndex)}
+            />
+          </div>
+          {box.id !== MAIN_BOX ? (
+            <LengthInput label="Écart avec le précédent" valueMm={Number(box.gap_mm) || 0} unit={unit} onChangeMm={(v) => setBox({ gap_mm: Math.max(0, v ?? 0) }, 'gap')} hint="0 = jumelés" />
+          ) : (
+            <div className="text-xs text-gray-500 dark:text-gray-400 self-end pb-3">Premier boîtier (à gauche).</div>
+          )}
+        </div>
+      )}
+
       {quoted.length > 0 && (
-        <div className="mb-4 p-3 rounded-lg border border-teal-300 dark:border-teal-800 bg-teal-50 dark:bg-teal-950/40">
-          <div className="text-xs font-semibold uppercase tracking-wide text-teal-800 dark:text-teal-300 mb-2">Boîtier de la soumission</div>
-          {quoted.map(({ line, spec }) => {
+        <div className="mt-4 mb-4 p-3 rounded-lg border border-teal-300 dark:border-teal-800 bg-teal-50 dark:bg-teal-950/40">
+          <div className="text-xs font-semibold uppercase tracking-wide text-teal-800 dark:text-teal-300 mb-2">Boîtier{quoted.length > 1 ? 's' : ''} de la soumission</div>
+          {quoted.map(({ line, spec, retainedBy: holder }, idx) => {
             const bw = Number(spec?.backplate_width_mm) || 0;
             const bh = Number(spec?.backplate_height_mm) || 0;
-            const retained = layout.enclosure_code === line.code;
+            const retained = !!holder;
             const fits = suggestions.fits.find((f) => f.enclosure.product_code === line.code);
             return (
-              <div key={line.code} className="mb-2 last:mb-0">
+              <div key={`${line.code}-${idx}`} className="mb-2 last:mb-0">
                 <div className="font-mono text-sm font-semibold">{line.code}</div>
                 <div className="text-xs text-gray-700 dark:text-gray-300">{line.description}</div>
                 {bw > 0 && bh > 0 && (
@@ -697,14 +792,24 @@ function ResultTab({ layout, library, result, unit, plate, enclosure, installed,
                   </div>
                 )}
                 {retained ? (
-                  <div className="mt-1 text-xs font-medium text-green-700 dark:text-green-400">Boîtier retenu: le fond du plan est celui de ce boîtier.</div>
+                  <div className="mt-1 text-xs font-medium text-green-700 dark:text-green-400">
+                    {several ? `Retenu par ${boxTitle(holder.box, holder.index)}.` : 'Boîtier retenu: le fond du plan est celui de ce boîtier.'}
+                  </div>
                 ) : bw > 0 && bh > 0 ? (
-                  <button
-                    type="button" className={`${BTN} w-full mt-2 bg-white dark:bg-gray-900`}
-                    onClick={() => onChooseEnclosure(fits || { enclosure: spec, plate: { w: bw, h: bh }, orientation: 'portrait' })}
-                  >
-                    Utiliser ce boîtier
-                  </button>
+                  <div className="grid grid-cols-1 gap-2 mt-2">
+                    <button
+                      type="button" className={`${BTN} w-full bg-white dark:bg-gray-900`}
+                      title={several ? `Le boîtier actif (${boxTitle(box, activeIndex)}) prend ce boîtier et son fond` : ''}
+                      onClick={() => onChooseEnclosure(fits || { enclosure: spec, plate: { w: bw, h: bh }, orientation: 'portrait' })}
+                    >
+                      {several ? `Utiliser pour ${boxTitle(box, activeIndex)}` : 'Utiliser ce boîtier'}
+                    </button>
+                    {frames.length < MAX_BOXES && (
+                      <button type="button" className={`${BTN} w-full bg-white dark:bg-gray-900`} onClick={() => onAddBox(spec)}>
+                        <Plus className="w-4 h-4" /> Ajouter comme boîtier à côté
+                      </button>
+                    )}
+                  </div>
                 ) : (
                   <button type="button" className={`${BTN} w-full mt-2 bg-white dark:bg-gray-900`} onClick={() => onOpenSpec(line.code, line.description)}>
                     Compléter la fiche du boîtier
@@ -715,7 +820,7 @@ function ResultTab({ layout, library, result, unit, plate, enclosure, installed,
           })}
         </div>
       )}
-      <div className={H} style={{ marginTop: 0 }}>Résultat</div>
+      <div className={H}>{several ? `Résultat — ${boxTitle(box, activeIndex)}` : 'Résultat'}</div>
       {!need ? (
         <p className="text-sm text-gray-600 dark:text-gray-300">Placez au moins une pièce sur le fond pour calculer le boîtier.</p>
       ) : (
@@ -730,7 +835,7 @@ function ResultTab({ layout, library, result, unit, plate, enclosure, installed,
       <div className="grid grid-cols-3 gap-2">
         <LengthInput label="Marge au bord" valueMm={Number(layout.margin_mm)} unit={unit} onChangeMm={(v) => onSetting({ margin_mm: v ?? 0 }, 'margin')} />
         <NumberInput label="Réserve" suffix="%" value={Number(layout.spare_percent)} onChange={(v) => onSetting({ spare_percent: v ?? 0 }, 'spare')} />
-        <LengthInput label="Arrière porte" valueMm={Number(layout.door_rear_depth_mm)} unit={unit} onChangeMm={(v) => onSetting({ door_rear_depth_mm: v ?? 0 }, 'door')} hint="minimum, si la porte n'est pas montée" />
+        <LengthInput label="Arrière porte" valueMm={Number(box.door_rear_depth_mm)} unit={unit} onChangeMm={(v) => setBox({ door_rear_depth_mm: v ?? 0 }, 'door')} hint="minimum, si la porte n'est pas montée" />
       </div>
       <div className="text-xs font-medium text-gray-700 dark:text-gray-300 mt-3 mb-1">Espace disponible sur la machine (optionnel)</div>
       <div className="grid grid-cols-3 gap-2">
@@ -740,17 +845,17 @@ function ResultTab({ layout, library, result, unit, plate, enclosure, installed,
       </div>
       <button type="button" className={`${BTN} w-full mt-3`} onClick={onFitPlate}>Ajuster le fond aux pièces</button>
 
-      <div className={H}>Installation du boîtier</div>
+      <div className={H}>{several ? `Installation — ${boxTitle(box, activeIndex)}` : 'Installation du boîtier'}</div>
       <div className="flex gap-3 items-start">
         <EnclosurePictogram
           w={installed ? installed.ext.w : plate.w} h={installed ? installed.ext.h : plate.h}
-          edge={hingeEdge(layout.orientation, layout.hinge_side === 'right' ? 'right' : 'left')}
+          edge={hingeEdge(box.orientation, box.hinge_side === 'right' ? 'right' : 'left')}
           twoDoors={twoDoors ? (seamVertical ? 'vertical' : 'horizontal') : null}
         />
         <div className="flex-1 min-w-0 space-y-2">
           <div>
             <label className={LABEL}>Orientation</label>
-            <select value={layout.orientation === 'landscape' ? 'side_left' : layout.orientation} onChange={(e) => onSetOrientation(e.target.value)} className={INPUT}>
+            <select value={box.orientation === 'landscape' ? 'side_left' : box.orientation} onChange={(e) => onSetOrientation(e.target.value)} className={INPUT}>
               <option value="portrait">Debout (normale)</option>
               <option value="side_left">Couché sur le côté gauche</option>
               <option value="side_right">Couché sur le côté droit</option>
@@ -759,7 +864,7 @@ function ResultTab({ layout, library, result, unit, plate, enclosure, installed,
           {!twoDoors && (
             <div>
               <label className={LABEL}>Charnière (boîtier debout)</label>
-              <select value={layout.hinge_side === 'right' ? 'right' : 'left'} onChange={(e) => onSetting({ hinge_side: e.target.value }, 'hinge')} className={INPUT}>
+              <select value={box.hinge_side === 'right' ? 'right' : 'left'} onChange={(e) => setBox({ hinge_side: e.target.value }, 'hinge')} className={INPUT}>
                 <option value="left">À gauche</option>
                 <option value="right">À droite</option>
               </select>
@@ -770,15 +875,15 @@ function ResultTab({ layout, library, result, unit, plate, enclosure, installed,
       <label className="flex items-center gap-3 min-h-[44px] mt-1 text-sm text-gray-900 dark:text-gray-100 cursor-pointer">
         <input
           type="checkbox" checked={twoDoors} className="w-5 h-5 accent-teal-600"
-          onChange={(e) => onSetting({ door_count: e.target.checked ? 2 : 1 }, 'doors')}
+          onChange={(e) => setBox({ door_count: e.target.checked ? 2 : 1 }, 'doors')}
         />
         <span>Boîtier à 2 portes <span className="block text-xs text-gray-500 dark:text-gray-400">La séparation des portes s&apos;affiche sur le fond et sur la porte.</span></span>
       </label>
       <p className="text-xs text-gray-600 dark:text-gray-300 mt-1">
         {twoDoors
           ? twoDoorText({ vertical: seamVertical, pos: 0 })
-          : doorOpeningText(hingeEdge(layout.orientation, layout.hinge_side === 'right' ? 'right' : 'left'))}.
-        {isLaidDown(layout.orientation) ? ' Le plan reste affiché tel qu\'installé: le haut de l\'écran est le haut réel.' : ''}
+          : doorOpeningText(hingeEdge(box.orientation, box.hinge_side === 'right' ? 'right' : 'left'))}.
+        {isLaidDown(box.orientation) ? ' Le plan reste affiché tel qu\'installé: le haut de l\'écran est le haut réel.' : ''}
       </p>
       {enclosure ? (
         <div className="mt-2 text-xs rounded-lg border border-teal-300 dark:border-teal-800 bg-teal-50 dark:bg-teal-950/40 px-3 py-2">
@@ -788,8 +893,8 @@ function ResultTab({ layout, library, result, unit, plate, enclosure, installed,
           </span>
           <button type="button" className="underline min-h-[32px]" onClick={onClearEnclosure}>Retirer le boîtier (le fond garde sa taille)</button>
         </div>
-      ) : layout.enclosure_code ? (
-        <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">Le boîtier retenu ({layout.enclosure_code}) n&apos;est plus dans la bibliothèque.</p>
+      ) : box.enclosure_code ? (
+        <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">Le boîtier retenu ({box.enclosure_code}) n&apos;est plus dans la bibliothèque.</p>
       ) : null}
 
       <div className={H}>Boîtiers suggérés</div>
@@ -809,7 +914,7 @@ function ResultTab({ layout, library, result, unit, plate, enclosure, installed,
       <ul className="space-y-2">
         {suggestions.fits.slice(0, 8).map((f, k) => {
           const e = f.enclosure;
-          const chosen = layout.enclosure_code === e.product_code;
+          const chosen = box.enclosure_code === e.product_code;
           return (
             <li key={e.product_code} className={`rounded-lg border px-3 py-2 ${chosen ? 'border-teal-500 bg-teal-50 dark:bg-teal-950/40' : 'border-gray-200 dark:border-gray-700'}`}>
               <div className="flex items-baseline gap-2">
