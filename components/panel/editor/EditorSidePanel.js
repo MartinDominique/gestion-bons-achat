@@ -16,9 +16,10 @@
  *                PLUSIEURS BOÎTIERS: choix du boîtier actif, « + Boîtier », nom, écart avec le
  *                précédent, « Retirer ce boîtier »; orientation / charnière / 2 portes / arrière
  *                de porte sont des réglages DU boîtier actif
- * @version 1.7.0
+ * @version 1.7.1
  * @date 2026-12-22
  * @changelog
+ *   1.7.1 - Avis + bouton « Reprendre le fond de la fiche » quand le fond du boîtier diffère de celui de sa fiche
  *   1.7.0 - Plusieurs boîtiers: sélecteur de boîtier actif, ajout / retrait, nom et écart, « Envoyer dans le
  *           boîtier… » dans l'onglet Pièce; boîtiers de la soumission listés avec leur état (retenu / à utiliser)
  *   1.6.0 - Vignette de la photo 3 faces dans la bibliothèque et la liste « à placer » (pour reconnaître la pièce)
@@ -707,6 +708,7 @@ function EnclosurePictogram({ w, h, edge, twoDoors = null }) {
 // ---------- Onglet Boîtier & résultat ----------
 function ResultTab({
   layout, library, result, unit, plate, enclosure, installed, onSetting, onFitPlate, onChooseEnclosure, onOpenSpec, onSetOrientation, onClearEnclosure,
+  onReapplyEnclosurePlate,
   frames, activeBox, activeIndex, onSetActiveBox, onAddBox, onRemoveBox, onBoxSetting,
 }) {
   if (!result) return null;
@@ -718,6 +720,7 @@ function ResultTab({
   const several = frames.length > 1;
   const setBox = (patch, tag) => onBoxSetting(box.id, patch, tag);
   const twoDoors = Number(box.door_count) === 2;
+  const plateDiffers = !!(installed && installed.plate.w > 0 && installed.plate.h > 0 && (Math.abs(installed.plate.w - plate.w) > 0.5 || Math.abs(installed.plate.h - plate.h) > 0.5));
   const seamVertical = !isLaidDown(box.orientation);
   // Boîtier(s) déjà dans la soumission: offerts d'emblée, sans attendre le calcul.
   // Chaque unité est listée (2 × le même code = 2 lignes), avec le boîtier de la disposition qui la retient
@@ -891,6 +894,12 @@ function ResultTab({
           <span className="block text-gray-600 dark:text-gray-300">
             Tel qu&apos;installé: ext. {formatLength(installed.ext.w, unit)} × {formatLength(installed.ext.h, unit)} × {formatLength(installed.ext.d, unit)}, fond {formatLength(installed.plate.w, unit)} × {formatLength(installed.plate.h, unit)}
           </span>
+          {plateDiffers && (
+            <div className="mt-1 text-amber-800 dark:text-amber-300">
+              Le fond du plan ({formatLength(plate.w, unit)} × {formatLength(plate.h, unit)}) n&apos;est pas celui de la fiche.
+              <button type="button" className={`${BTN} w-full mt-1 bg-white dark:bg-gray-900`} onClick={onReapplyEnclosurePlate}>Reprendre le fond de la fiche</button>
+            </div>
+          )}
           <button type="button" className="underline min-h-[32px]" onClick={onClearEnclosure}>Retirer le boîtier (le fond garde sa taille)</button>
         </div>
       ) : box.enclosure_code ? (

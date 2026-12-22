@@ -903,6 +903,12 @@ les calculs de `layout.ts` se font boîtier par boîtier, sans changement. Le re
 `reassignByPosition`): une pièce déposée sur un autre fond change de `box`. La zone « à placer » est à droite du
 DERNIER boîtier (ses pièces sont dans le repère de ce boîtier). Une disposition d'avant = un seul boîtier, rien à migrer.
 `POST { from_submission }` crée un boîtier par unité de boîtier complet dans la soumission (2 × le même code = 2 boîtiers).
+**Règles (correctif 2026-12-22, disposition 2612-004):** (1) le fond d'un boîtier = le **fond de panneau physique** de
+sa fiche (`backplate_*`), dans tous les chemins (« Utiliser ce boîtier », « Ajouter comme boîtier à côté », import de
+la soumission): `enclosureAsInstalled()` ne soustrait plus `unusable_margin_mm`, qui ne sert qu'à juger si les pièces
+entrent (`suggestEnclosures`); deux boîtiers du même code ont donc le même fond. Un boîtier dont le fond diffère de sa
+fiche affiche « Reprendre le fond de la fiche » (onglet Boîtier). (2) `boxFrames()` aligne les **extérieurs** en haut
+(comme installés au mur) et centre chaque fond derrière sa porte: un petit boîtier a son fond plus bas qu'un grand.
 **Calculs:** uniquement dans `lib/panel/layout.ts` et `lib/panel/boxes.ts` (purs, testés). Ne jamais recalculer dans un composant.
 **Cascades:** `/api/products/rename` et `merge` (`items[].product_id`, `enclosure_code` et `boxes[].enclosure_code`).
 

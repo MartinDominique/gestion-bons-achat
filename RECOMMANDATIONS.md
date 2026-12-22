@@ -3691,6 +3691,16 @@ des pièces: tout arrive dans « à placer » et on glisse chaque pièce sur le 
 - PDF: section « Ensemble » (boîtiers de gauche à droite, écarts, largeur totale), puis résumé, tableaux et plans par
   boîtier (repères B2-1, B2-2… pour le 2e). Liste des dispositions: chaque boîtier sur sa ligne.
 - Une disposition d'avant = un seul boîtier: écran, PDF et données identiques à avant.
+- **Correctif (2026-12-22, disposition 2612-004 de Martin):** « 3 boîtiers collés et pas à la même hauteur », et deux
+  boîtiers 8017576 avec des fonds différents (549 × 730 vs 499 × 680). Causes: (a) `enclosureAsInstalled()` retirait la
+  « marge non utilisable » (25 mm) du fond pour « Ajouter comme boîtier à côté » et l'import, alors que « Utiliser ce
+  boîtier » donnait le fond de panneau entier → `layout.ts` v1.4.1: le fond est toujours le fond physique, la marge ne
+  sert qu'au choix du boîtier; (b) `boxFrames()` alignait les FONDS en haut au lieu des extérieurs → `boxes.ts` v1.1.0:
+  extérieurs alignés en haut, fond centré derrière sa porte (un 400 × 400 à côté d'un 600 × 760 a son fond plus bas);
+  (c) « collés » = `gap_mm` à 0 (jumelés, valeur par défaut): champ « Écart avec le précédent » de l'onglet Boîtier.
+  `PanelEditor.js` v1.6.1 + `EditorSidePanel.js` v1.7.1: bouton « Reprendre le fond de la fiche » quand le fond du
+  boîtier diffère de sa fiche (répare les boîtiers ajoutés avant le correctif, pièces gardées d'un bloc). Tests: +2
+  (`boxes.test.ts`, `layout.test.ts`), 174 au total.
 
 **Modèle de données:** le boîtier principal reste dans les colonnes de `panel_layouts`; les suivants dans
 `panel_layouts.boxes` (JSONB). Une pièce porte `box` (absent = principal) et garde ses x / y dans le repère de son

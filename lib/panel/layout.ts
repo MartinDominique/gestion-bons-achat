@@ -15,9 +15,13 @@
  *              - Orientation: boîtier debout ou couché sur le côté, bord de la charnière
  *              Toutes les mesures sont en millimètres. L'origine (0, 0) est le coin
  *              HAUT-GAUCHE du fond de panneau, tel qu'installé; y augmente vers le bas.
- * @version 1.4.0
+ * @version 1.4.1
  * @date 2026-12-22
  * @changelog
+ *   1.4.1 - Fond d'un boîtier = fond de panneau PHYSIQUE (backplate) partout: enclosureAsInstalled() et
+ *           EnclosureFit.plate ne soustraient plus la marge non utilisable (elle ne sert qu'à juger si
+ *           les pièces entrent). Avant, « Ajouter comme boîtier à côté » et l'import donnaient un fond
+ *           plus petit que « Utiliser ce boîtier » pour le MÊME boîtier (8017576: 499 × 680 vs 549 × 730)
  *   1.4.0 - LayoutItem.box: boîtier de la pièce (plusieurs boîtiers par disposition, voir boxes.ts)
  *   1.3.0 - keepOnPlate(): la disposition reste d'un bloc sur le fond quand on change de boîtier;
  *           boîtier à 2 portes: doorSeam(), seamOnPlate(), twoDoorText(), pièce à cheval sur la séparation
@@ -299,8 +303,11 @@ export const isEnclosureComplete = (e: EnclosureSpec) =>
 function evaluate(e: EnclosureSpec, orientation: EnclosureOrientation, need: Plate, needDepth: number, space: Space): EnclosureFit {
   const margin = 2 * n0(e.unusable_margin_mm);
   const flip = orientation === 'landscape';
-  const bw = n0(flip ? e.backplate_height_mm : e.backplate_width_mm) - margin;
-  const bh = n0(flip ? e.backplate_width_mm : e.backplate_height_mm) - margin;
+  // Fond physique (dessiné) et fond utilisable (marge retirée: bords, charnières) pour juger si les pièces entrent
+  const plateW = n0(flip ? e.backplate_height_mm : e.backplate_width_mm);
+  const plateH = n0(flip ? e.backplate_width_mm : e.backplate_height_mm);
+  const bw = plateW - margin;
+  const bh = plateH - margin;
   const ext = {
     w: n0(flip ? e.height_mm : e.width_mm),
     h: n0(flip ? e.width_mm : e.height_mm),
@@ -317,7 +324,7 @@ function evaluate(e: EnclosureSpec, orientation: EnclosureOrientation, need: Pla
   const totalDeficit = r1(Object.values(deficits).reduce((s, v) => s + v, 0));
   return {
     enclosure: e, orientation, fits: totalDeficit === 0,
-    plate: { w: r1(bw), h: r1(bh) }, ext,
+    plate: { w: r1(plateW), h: r1(plateH) }, ext,
     volume: ext.w * ext.h * ext.d, deficits, totalDeficit,
   };
 }
@@ -617,15 +624,19 @@ export type Edge = 'left' | 'right' | 'top' | 'bottom';
 /** Boîtier couché sur le côté (rotation de 90°). « landscape » (ancienne valeur) = couché côté gauche. */
 export const isLaidDown = (o: Orientation | string | null | undefined) => !!o && o !== 'portrait';
 
-/** Extérieur et fond de panneau du boîtier tel qu'installé (L et H permutées s'il est couché). */
+/**
+ * Extérieur et fond de panneau du boîtier tel qu'installé (L et H permutées s'il est couché).
+ * Le fond est le fond de panneau PHYSIQUE (backplate), sans soustraire la marge non utilisable:
+ * c'est lui qu'on dessine et qu'on nomme (« fond 549 × 730 »). La marge ne sert qu'au choix
+ * du boîtier (evaluate: les pièces doivent entrer dans le fond moins la marge).
+ */
 export function enclosureAsInstalled(e: EnclosureSpec, orientation: Orientation | string | null | undefined) {
   const flip = isLaidDown(orientation);
-  const margin = 2 * n0(e.unusable_margin_mm);
   return {
     ext: { w: n0(flip ? e.height_mm : e.width_mm), h: n0(flip ? e.width_mm : e.height_mm), d: n0(e.depth_mm) },
     plate: {
-      w: r1(n0(flip ? e.backplate_height_mm : e.backplate_width_mm) - margin),
-      h: r1(n0(flip ? e.backplate_width_mm : e.backplate_height_mm) - margin),
+      w: r1(n0(flip ? e.backplate_height_mm : e.backplate_width_mm)),
+      h: r1(n0(flip ? e.backplate_width_mm : e.backplate_height_mm)),
     },
   };
 }
