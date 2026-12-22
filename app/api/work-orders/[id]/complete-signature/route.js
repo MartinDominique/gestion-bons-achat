@@ -6,9 +6,10 @@
  *              - Envoi email automatique
  *              - Déduction inventaire + mouvement d'inventaire
  *              - Ajout PDF au BA lié
- * @version 1.6.0
- * @date 2026-12-18
+ * @version 1.7.0
+ * @date 2026-12-22
  * @changelog
+ *   1.7.0 - Suivi de livraison: courriel journalisé dans `email_sends` (identifiant Resend) après l'envoi auto; `autoSendResult.resendId`
  *   1.6.0 - Sécurité: accès par jeton du lien de signature (?k=public_token), session ou secret cron; refus 401 sinon (audit 2026-12-18)
  *   1.5.0 - Produits assemblés (kits): la ligne d'un kit est remplacée par ses composantes à la sortie de stock (lib/services/product-kits.js); le kit lui-même n'a pas de stock
  *   1.4.2 - Client Supabase créé avec `fetch` sans cache (lib/supabaseFetch.js): Next.js 14 pouvait servir ses lectures depuis le Data Cache figé
@@ -31,6 +32,7 @@ import { createClient } from '@supabase/supabase-js';
 import { noStoreFetch } from '../../../../../lib/supabaseFetch';
 import { WorkOrderEmailService, WorkOrderPDFService } from '../../../../../lib/services/email-service.js';
 import { expandMaterialsWithKits } from '../../../../../lib/services/product-kits';
+import { recordEmailSend, journalWarning } from '../../../../../lib/services/email-log';
 
 // Client Supabase avec clés service
 const supabaseAdmin = createClient(
@@ -380,6 +382,19 @@ export async function POST(request, { params }) {
       } else {
         console.log('✅ Statut mis à jour vers "sent" avec succès');
       }
+
+      // 6a. Journal des envois (suivi de livraison par identifiant Resend)
+      const journal = await recordEmailSend(supabaseAdmin, {
+        documentType: 'work_order',
+        documentId: workOrderId,
+        documentNumber: workOrder.bt_number,
+        clientId: workOrder.client_id,
+        clientName: workOrder.client?.name || null,
+        recipients: recipientEmails,
+        subject: `Bon de Travail ${workOrder.bt_number}`,
+        resendId: result.messageId || null,
+      });
+      const emailJournalWarning = journalWarning(journal, `le BT ${workOrder.bt_number}`);
       
       // 7. Ajouter le PDF au bon d'achat si lié
       console.log('🔍 DEBUG result:', {
@@ -436,7 +451,9 @@ export async function POST(request, { params }) {
         autoSendResult: { 
           success: true, 
           messageId: result.messageId,
-          sentTo: recipientEmails.join(', ')
+          resendId: result.messageId || null,
+          sentTo: recipientEmails.join(', '),
+          journalWarning: emailJournalWarning,
         },
         status: 'sent'
       });

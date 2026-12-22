@@ -16,9 +16,10 @@
  *              - Pièces jointes « Âge des comptes clients » (PDF sommaire + CSV détail à la date du
  *                backup) ajoutées au même courriel, en mode « au mieux » : un raté du rapport est
  *                signalé dans le courriel mais ne fait JAMAIS échouer le backup
- * @version 3.9.0
- * @date 2026-12-21
+ * @version 3.10.0
+ * @date 2026-12-22
  * @changelog
+ *   3.10.0 - Table `email_sends` ajoutée (suivi de livraison des courriels clients: identifiant Resend + statut)
  *   3.9.0 - Âge des comptes clients joint au courriel (PDF sommaire + CSV détail, lib/services/aging-report.js),
  *           au mieux: jamais bloquant pour le backup
  *   3.8.0 - Table `statement_sends` ajoutée (état de compte: historique des relevés envoyés)
@@ -262,6 +263,7 @@ export async function GET(request: Request) {
       'delivery_notes',            // BL - bons de livraison
       'delivery_slip_items',
       'delivery_slips',
+      'email_sends',               // Suivi de livraison des courriels clients (identifiant Resend, statut, raison du rejet)
       'inventory_movements',       // Mouvements de stock (IN/OUT)
       'items_to_adjust',           // Liste À Ajuster (quantités d'inventaire à corriger)
       'items_to_order',            // Liste À Commander (réapprovisionnement)

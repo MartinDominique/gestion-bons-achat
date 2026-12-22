@@ -1,9 +1,14 @@
 /**
  * @file app/api/work-orders/[id]/send-email/route.js
  * @description Envoi du courriel BT (PDF) + sortie de stock.
- * @version 1.5.0
- * @date 2026-12-18
+ *              Suivi de livraison: chaque courriel remis à Resend est journalisé dans `email_sends`
+ *              (lib/services/email-log.js) avec son identifiant Resend; la réponse porte
+ *              `email_send` { resend_id, journal_warning } pour le suivi à l'écran.
+ * @version 1.6.0
+ * @date 2026-12-22
  * @changelog
+ *   1.6.0 - Suivi de livraison: journal `email_sends` (identifiant Resend, erreur d'insert vérifiée et
+ *           remontée dans `email_send.journal_warning`); erreur de mise à jour du statut remontée (`status_updated`)
  *   1.5.0 - Sécurité: accès par jeton du lien de signature (?k=public_token), session ou secret cron; refus 401 sinon (audit 2026-12-18)
  *   1.4.0 - Produits assemblés (kits): la ligne d'un kit est remplacée par ses composantes à la sortie de stock (lib/services/product-kits.js)
  *   1.3.0 - Fusion des items non-inventaire: produit et sortie de stock toujours dans `products`
@@ -27,6 +32,7 @@ import { createClient } from '@supabase/supabase-js';
 import { noStoreFetch } from '../../../../../lib/supabaseFetch';
 import { WorkOrderEmailService } from '../../../../../lib/services/email-service.js';
 import { expandMaterialsWithKits } from '../../../../../lib/services/product-kits';
+import { recordEmailSend, journalWarning } from '../../../../../lib/services/email-log';
 
 // Client Supabase avec clés service (pour contourner RLS)
 const supabaseAdmin = createClient(
@@ -185,6 +191,19 @@ export async function POST(request, { params }) {
       })
       .eq('id', workOrderId);
 
+    // 6a. Journal des envois (suivi de livraison: webhook Resend / vérification par identifiant)
+    const journal = await recordEmailSend(supabaseAdmin, {
+      documentType: 'work_order',
+      documentId: workOrderId,
+      documentNumber: workOrder.bt_number,
+      clientId: workOrder.client_id,
+      clientName: workOrder.client?.name || null,
+      recipients: emailToSend,
+      cc: finalCcEmails,
+      subject: `Bon de Travail ${workOrder.bt_number}`,
+      resendId: result.messageId || null,
+    });
+
       // 6b. Déduire/Ajouter les matériaux de l'inventaire
       // Vérifier si l'inventaire a déjà été déduit (via complete-signature)
       const { data: existingBTMovements } = await supabaseAdmin
@@ -314,12 +333,22 @@ export async function POST(request, { params }) {
     }
     
     // 8. Réponse de succès
+    const statusWarning = updateError
+      ? `Courriel envoyé, mais le statut « envoyé » du BT n'a pas été enregistré (${updateError.message}). NE PAS renvoyer: actualiser la liste.`
+      : null;
     return NextResponse.json({
       success: true,
       message: 'Email envoyé avec succès',
       messageId: result.messageId,
       sentTo: emailToSend,
-      ccEmails: finalCcEmails
+      ccEmails: finalCcEmails,
+      status_updated: !updateError,
+      warning: statusWarning || journalWarning(journal, `le BT ${workOrder.bt_number}`),
+      email_send: {
+        resend_id: result.messageId || null,
+        journal_saved: journal.ok,
+        journal_warning: journalWarning(journal, `le BT ${workOrder.bt_number}`),
+      },
     });
 
   } catch (error) {

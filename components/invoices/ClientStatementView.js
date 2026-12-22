@@ -24,9 +24,13 @@
  *                quoi, PDF) et tous les paiements reçus, factures payées comprises; mention
  *                « Relevé envoyé 3× · dernier 15 nov. » sur chaque facture due
  *              - Mobile-first: champs numériques auto-select, touch targets 44px
- * @version 1.14.0
- * @date 2026-12-19
+ * @version 1.15.0
+ * @date 2026-12-22
  * @changelog
+ *   1.15.0 - Suivi de livraison des courriels: après l'envoi du relevé, suivi actif 3 min (EmailDeliveryStatus:
+ *            « accepté par le serveur du destinataire » → « rejeté » si Resend change d'avis); pastille du statut
+ *            sur chaque relevé de l'historique; bandeau rouge si le DERNIER relevé envoyé a été rejeté (raison +
+ *            marche à suivre, renvoi par « Envoyer le relevé… »)
  *   1.14.0 - Historique des relevés envoyés et des paiements (demande Martin 2026-12-19, pour
  *            documenter ce qui a été envoyé aux clients qui paient mal avant de charger des
  *            intérêts): section « Historique » sous la liste (visible même si le compte est à
@@ -82,7 +86,7 @@
 
 'use client';
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import {
   X, RefreshCw, CheckCircle, Trash2, Send, Eye,
@@ -93,6 +97,9 @@ import { paymentTermsDefinition } from '../../lib/constants/paymentTerms';
 import { paymentDelay, delayLabel, interestForDays, daysBetween } from '../../lib/utils/paymentDelay';
 import Toast from '../Toast';
 import StatementHistory from './StatementHistory';
+import EmailDeliveryStatus from '../email/EmailDeliveryStatus';
+import { useEmailSendStatuses } from '../email/useEmailSendStatuses';
+import { isErrorStatus, emailStatusSentence } from '../../lib/utils/emailStatus';
 
 const METHODS = PAYMENT_METHODS;
 
@@ -174,6 +181,16 @@ export default function ClientStatementView({ clientId, onClose, onChanged }) {
   const [history, setHistory] = useState(null);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState(null);
+
+  // Suivi de livraison: statut du courriel de chaque relevé envoyé (journal email_sends) + dernier envoi
+  const statementSendIds = useMemo(() => (history?.sends || []).map(s => s.id), [history]);
+  const { byDocument: statementSendStatuses, reload: reloadStatementSendStatuses } = useEmailSendStatuses('statement', statementSendIds);
+  const [lastEmailSend, setLastEmailSend] = useState(null);
+  const lastSendRejected = useMemo(() => {
+    const last = history?.sends?.[0];
+    const st = last ? statementSendStatuses[last.id] : null;
+    return st && isErrorStatus(st.status) ? { send: last, status: st } : null;
+  }, [history, statementSendStatuses]);
   const [pdfBusy, setPdfBusy] = useState(null);
 
   const loadHistory = useCallback(async () => {
@@ -463,6 +480,12 @@ export default function ClientStatementView({ clientId, onClose, onChanged }) {
         setShowSend(false);
         setCustomEmail('');
         setExtraEmails([]);
+        // Suivi de livraison (3 min): accepté par le serveur du destinataire → rejeté si Resend change d'avis
+        setLastEmailSend({
+          ...(json.email_send || {}),
+          recipients: Array.isArray(json.sentTo) ? json.sentTo.join(', ') : '',
+          at: Date.now(),
+        });
         // Le relevé vient d'être envoyé: l'historique a une ligne de plus
         loadHistory();
         // Le dossier client vient d'être enrichi: recharger pour proposer les nouvelles adresses
@@ -743,6 +766,32 @@ export default function ClientStatementView({ clientId, onClose, onChanged }) {
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-5">
+          {/* Suivi de livraison du relevé qui vient d'être envoyé */}
+          {lastEmailSend && (
+            <EmailDeliveryStatus
+              key={lastEmailSend.resend_id || lastEmailSend.at}
+              resendId={lastEmailSend.resend_id}
+              recipients={lastEmailSend.recipients}
+              documentLabel={lastEmailSend.document_label}
+              journalWarning={lastEmailSend.journal_warning}
+              onStatus={() => reloadStatementSendStatuses()}
+            />
+          )}
+          {/* Dernier relevé envoyé REJETÉ par le serveur du client: le client ne l'a pas reçu */}
+          {lastSendRejected && (
+            <div className="rounded-xl border border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-900/30 px-4 py-3 text-sm text-red-900 dark:text-red-100" role="alert">
+              <p className="font-semibold">
+                Dernier état de compte NON reçu par le client ({fmtDate(lastSendRejected.send.sent_at)}
+                {lastSendRejected.send.sent_to?.length ? ` à ${lastSendRejected.send.sent_to.join(', ')}` : ''})
+              </p>
+              <p className="mt-0.5">{emailStatusSentence(lastSendRejected.status.status, lastSendRejected.status.status_detail)}</p>
+              <p className="mt-1 text-xs text-red-800 dark:text-red-200">
+                Vérifier l&apos;adresse courriel du client. Si le rejet est dur (adresse inexistante, politique de
+                l&apos;organisation), retirer l&apos;adresse de la liste Suppressions de Resend avant de renvoyer, sinon
+                le renvoi rebondit aussitôt. Puis « Envoyer le relevé… » ci-dessous.
+              </p>
+            </div>
+          )}
           {loading ? (
             <div className="p-8 text-center">
               <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-emerald-600 mx-auto"></div>
@@ -1119,6 +1168,7 @@ export default function ClientStatementView({ clientId, onClose, onChanged }) {
               error={historyError}
               onOpenPdf={openSendPdf}
               pdfBusy={pdfBusy}
+              sendStatuses={statementSendStatuses}
             />
           )}
         </div>

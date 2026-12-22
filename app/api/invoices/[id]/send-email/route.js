@@ -6,9 +6,12 @@
  *              - Sauvegarde pdf_url dans la table invoices
  *              - Envoie par Resend au client (cascade email)
  *              - Met à jour le statut de la facture à 'sent'
- * @version 1.9.0
- * @date 2026-11-04
+ * @version 1.10.0
+ * @date 2026-12-22
  * @changelog
+ *   1.10.0 - Suivi de livraison: courriel journalisé dans `email_sends` avec l'identifiant Resend
+ *            (lib/services/email-log.js; erreur d'insert vérifiée et remontée dans `warning`); réponse
+ *            `email_send` { resend_id, journal_warning } pour le suivi à l'écran (EmailDeliveryStatus)
  *   1.9.0 - Mode pdf_only: génère le PDF + upload Storage et retourne pdf_url SANS courriel et
  *           SANS toucher au statut ni à pdf_url de la facture (dossier BA → « Générer le PDF »
  *           d'une facture brouillon ou d'une ancienne facture dont le PDF n'est pas en Storage)
@@ -36,6 +39,8 @@
 
 import { NextResponse } from 'next/server';
 import { supabaseAdmin } from '../../../../../lib/supabaseAdmin';
+import { recordEmailSend, journalWarning } from '../../../../../lib/services/email-log';
+import { getRequestUser } from '../../../../../lib/auth/server';
 
 const { Resend } = require('resend');
 const { jsPDF } = require('jspdf');
@@ -340,6 +345,8 @@ export async function POST(request, { params }) {
 
     // 3. Déterminer les adresses email (cascade) — sauf en mode print_only
     let emailAddresses = [];
+    let resendId = null;
+    let emailJournal = null;
 
     if (!skipEmail) {
       if (customEmails && customEmails.length > 0) {
@@ -467,6 +474,22 @@ export async function POST(request, { params }) {
           { status: 500 }
         );
       }
+
+      // Journal des envois (suivi de livraison par identifiant Resend; erreur VÉRIFIÉE)
+      resendId = result.data?.id || null;
+      const user = await getRequestUser().catch(() => null);
+      emailJournal = await recordEmailSend(supabaseAdmin, {
+        documentType: 'invoice',
+        documentId: parseInt(id),
+        documentNumber: invoice.invoice_number,
+        clientId: invoice.client_id,
+        clientName: invoice.client_name,
+        recipients: emailAddresses,
+        cc: emailConfig.cc || [],
+        subject: emailConfig.subject,
+        resendId,
+        userId: user?.id || null,
+      });
     }
 
     // 6b. Mode pdf_only: PDF généré/stocké, facture intacte (statut + pdf_url inchangés)
@@ -515,8 +538,9 @@ export async function POST(request, { params }) {
       }
     }
 
+    const journalWarn = skipEmail ? null : journalWarning(emailJournal, `la facture ${invoice.invoice_number}`);
     const warning = statusUpdated
-      ? null
+      ? journalWarn
       : `Le courriel de la facture ${invoice.invoice_number} a bien été ENVOYÉ, mais la base de données n'a pas enregistré le statut « envoyée » (${updateErrMsg || 'erreur inconnue'}). NE PAS renvoyer la facture: attendez que la base réponde, puis utilisez « Actualiser » (le statut sera corrigé à la prochaine sauvegarde/impression).`;
 
     if (print_only) {
@@ -538,6 +562,12 @@ export async function POST(request, { params }) {
       cc: process.env.COMPANY_EMAIL || null,
       status_updated: statusUpdated,
       warning,
+      email_send: {
+        resend_id: resendId,
+        journal_saved: !!emailJournal?.ok,
+        journal_warning: journalWarn,
+        document_label: `Facture ${invoice.invoice_number}`,
+      },
     });
 
   } catch (error) {

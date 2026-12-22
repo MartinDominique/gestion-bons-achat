@@ -282,6 +282,7 @@ SUPABASE_SERVICE_ROLE_KEY=eyJhbGc...
 RESEND_API_KEY=re_xxxxx
 RESEND_FROM_EMAIL=noreply@servicestmt.com
 COMPANY_EMAIL=info.servicestmt@gmail.com
+RESEND_WEBHOOK_SECRET=whsec_xxxxx   # Signing secret du webhook Resend (optionnel: sans lui, suivi actif seulement)
 
 # Vercel
 VERCEL_URL=https://gestion-bons-achat.vercel.app
@@ -352,6 +353,20 @@ L'application est deployee automatiquement sur Vercel a chaque push sur `main`.
 4. **Rapport hebdomadaire** - Synthese de la semaine
 5. **Notifications inventaire** - Changements de stock
 
+### Suivi de livraison (depuis le 2026-12-22)
+
+Chaque courriel envoyé à un client (BT, BL, facture, état de compte, BCC) est noté dans la table `email_sends`
+avec son id Resend. Le statut suit la vie du courriel: `sent` → `delivered` / `delayed`, ou `bounced` /
+`complained` / `failed` (terminaux: un « livré » tardif n'écrase jamais un rejet).
+
+- Webhook `POST /api/webhooks/resend` (signature Svix, `RESEND_WEBHOOK_SECRET`) : événements `email.*`
+- Vérification active `GET /api/email-sends?resend_id=…&check=1` (GET /emails/{id} de Resend), utilisée par
+  `EmailDeliveryStatus` toutes les 10 s pendant 3 min après un envoi (libellé « accepté par le serveur du
+  destinataire » tant que la surveillance dure)
+- Premier rejet ⇒ courriel d'alerte au bureau avec la raison
+- Après un rejet dur, Resend peut mettre l'adresse dans sa liste **Suppressions**: la retirer avant de renvoyer,
+  sinon le renvoi rebondit aussitôt sans atteindre le client
+
 ### Generation PDF
 
 Le service `email-service.js` genere des PDF professionnels:
@@ -376,6 +391,15 @@ Le service `email-service.js` genere des PDF professionnels:
 | **TVQ** | Taxe de Vente du Quebec (provinciale) |
 
 ---
+
+## Changelog
+
+- **2026-12-22** — Suivi de livraison des courriels clients: table `email_sends`, webhook Resend
+  (`/api/webhooks/resend`), vérification active, pastilles de statut (Factures, État de compte, BCC, BT/BL),
+  bandeau et bouton « Renvoyer » après un rejet, alerte bureau. Correction: l'envoi manuel d'un BL écrivait des
+  colonnes `delivery_notes.email_*` inexistantes (statut jamais passé à `sent`). Aide: Paramètres → Infos →
+  « Courriels aux clients »
+- Historique complet: `RECOMMANDATIONS.md` et section « Roadmap » de `CLAUDE.md`
 
 ## Problemes Connus / A Faire
 

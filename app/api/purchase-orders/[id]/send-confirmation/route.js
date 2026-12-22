@@ -4,9 +4,11 @@
  *              - Génère un PDF avec en-tête standardisé (pdf-common.js)
  *              - Envoie par email au client via Resend
  *              - Envoi direct au client (sans CC bureau)
- * @version 1.4.0
- * @date 2026-02-18
+ * @version 1.5.0
+ * @date 2026-12-22
  * @changelog
+ *   1.5.0 - Suivi de livraison: courriel journalisé dans `email_sends` avec l'identifiant Resend
+ *           (lib/services/email-log.js); réponse `email_send` { resend_id, journal_warning }
  *   1.4.0 - Email client affiche destinataires réels, titre sur une ligne, Réf.: au lieu de Ref. BA:, retrait CC bureau
  *   1.3.0 - Sauvegarde détail articles (code, description, qté, délai) dans bcc_history
  *   1.2.0 - Ajout colonne "En Main" (stock) dans le PDF BCC
@@ -20,6 +22,7 @@ import 'jspdf-autotable';
 import fs from 'fs';
 import path from 'path';
 import { supabaseAdmin } from '../../../../../lib/supabaseAdmin';
+import { recordEmailSend, journalWarning } from '../../../../../lib/services/email-log';
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 
@@ -531,6 +534,18 @@ export async function POST(request, { params }) {
 
     console.log(`BCC envoye avec succes pour BA #${poNumber}, messageId: ${data.id}`);
 
+    // Journal des envois (suivi de livraison par identifiant Resend; erreur VÉRIFIÉE)
+    const emailJournal = await recordEmailSend(supabaseAdmin, {
+      documentType: 'bcc',
+      documentId: id,
+      documentNumber: `BCC BA-${poNumber}`,
+      clientId: purchase_order.client_id || client?.id || null,
+      clientName: clientName,
+      recipients: recipient_emails,
+      subject: emailData.subject,
+      resendId: data.id || null,
+    });
+
     // Sauvegarder le suivi BCC dans la base de données
     const sentAt = new Date().toISOString();
     try {
@@ -601,6 +616,13 @@ export async function POST(request, { params }) {
       success: true,
       messageId: data.id,
       sent_at: sentAt,
+      warning: journalWarning(emailJournal, `la confirmation BA-${poNumber}`),
+      email_send: {
+        resend_id: data.id || null,
+        journal_saved: emailJournal.ok,
+        journal_warning: journalWarning(emailJournal, `la confirmation BA-${poNumber}`),
+        document_label: `Confirmation de commande BA-${poNumber}`,
+      },
     });
 
   } catch (error) {
