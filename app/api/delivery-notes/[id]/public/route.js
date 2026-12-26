@@ -2,9 +2,11 @@
  * @file app/api/delivery-notes/[id]/public/route.js
  * @description Route publique pour accès client au BL (page signature)
  *              Bypass auth - accessible sans connexion
- * @version 1.3.0
- * @date 2026-12-18
+ * @version 1.4.0
+ * @date 2026-12-26
  * @changelog
+ *   1.4.0 - FIX « Sans description »: la fiche produit est relue par product_id OU product_code
+ *           (un matériau sauvegardé avec product_id NULL et le code dans product_code n'était jamais enrichi)
  *   1.3.0 - Sécurité: accès par jeton du lien de signature (?k=public_token), session ou secret cron; refus 401 sinon (audit 2026-12-18)
  *   1.2.1 - Fusion des items non-inventaire dans `products` (un seul type de produit): ne lit plus que la table `products`
  *   1.2.0 - Ajout chargement parent_bl_number/child_bl_number pour affichage BO
@@ -74,12 +76,13 @@ export async function GET(request, { params }) {
     // Enrichir les matériaux
     if (data.materials && data.materials.length > 0) {
       for (let material of data.materials) {
-        if (material.product_id) {
+        const lookupCode = material.product_id || material.product_code;
+        if (lookupCode) {
           try {
             const { data: product } = await supabaseAdmin
               .from('products')
               .select('*')
-              .eq('product_id', material.product_id)
+              .eq('product_id', lookupCode)
               .single();
 
             if (product) {

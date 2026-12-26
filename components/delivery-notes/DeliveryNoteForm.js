@@ -9,9 +9,13 @@
  *              - Matériaux (réutilise MaterialSelector)
  *              - Support Backorder (BO): colonnes commandé/livré/BO, bandeau, liens parent/child
  *              Mobile-first: 95% usage tablette/mobile
- * @version 3.9.0
- * @date 2026-12-18
+ * @version 3.10.0
+ * @date 2026-12-26
  * @changelog
+ *   3.10.0 - FIX: la description d'un matériau ajouté par la recherche ou « Nouveau produit » n'était
+ *            jamais envoyée à la sauvegarde (elle vivait dans m.product.description, le serveur ne
+ *            recevait que m.description vide) → « Sans description » sur la page de signature client
+ *            et dans le PDF dès que la fiche n'était pas relue (code avec tiret, ex. TISS-COGECO)
  *   3.9.0 - Sécurité: le lien de signature client porte le jeton `?k=public_token` du BL (l'id seul ne donne plus accès)
  *   3.8.0 - Expédition sans signature: « Voir et expédier » sauvegarde puis ouvre la page d'aperçu
  *           /bons-travail/bl/[id]/expedition (bordereau visible AVANT d'accepter, impression directe);
@@ -521,7 +525,7 @@ export default function DeliveryNoteForm({
         const mat = {
           product_id: m.product_id || m.code || null,
           code: m.code || m.product_id || '',
-          description: m.description || '',
+          description: m.description || m.product?.description || '',
           quantity: isNaN(parseFloat(m.quantity)) ? 1 : parseFloat(m.quantity),
           unit: m.unit || 'UN',
           unit_price: parseFloat(m.unit_price) || parseFloat(m.product?.selling_price) || 0,

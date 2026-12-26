@@ -3,9 +3,13 @@
  * @description API pour un Bon de Livraison spécifique
  *              - GET: Récupérer un BL avec toutes ses relations + refs parent/child BO
  *              - PUT: Mettre à jour un BL (avec support backorder)
- * @version 1.4.0
- * @date 2026-12-11
+ * @version 1.5.0
+ * @date 2026-12-26
  * @changelog
+ *   1.5.0 - FIX « Sans description »: (1) PUT: un code produit avec tiret (TISS-COGECO, ESG-INTERNET…)
+ *           était refusé comme product_id (règle « sans tiret ») alors que POST l'accepte → product_id NULL
+ *           après toute modification du BL, fiche jamais relue; (2) GET: la fiche est relue par
+ *           product_id OU product_code (comme la sortie de stock). Aucune FK sur product_id
  *   1.4.0 - no_signature (expédition sans signature) accepté au PUT, seulement tant que le BL
  *           n'est pas finalisé (repli sans la colonne si la migration 20261211 n'est pas appliquée)
  *   1.3.1 - Fusion des items non-inventaire dans `products` (un seul type de produit): ne lit plus que la table `products`
@@ -54,12 +58,13 @@ export async function GET(request, { params }) {
     // Enrichir les matériaux avec les infos produit
     if (data.materials && data.materials.length > 0) {
       for (let material of data.materials) {
-        if (material.product_id) {
+        const lookupCode = material.product_id || material.product_code;
+        if (lookupCode) {
           try {
             const { data: product } = await supabase
               .from('products')
               .select('*')
-              .eq('product_id', material.product_id)
+              .eq('product_id', lookupCode)
               .single();
 
             if (product) {
@@ -246,8 +251,7 @@ export async function PUT(request, { params }) {
             !material.product_id.startsWith('temp-') &&
             !material.product_id.startsWith('supplier-') &&
             !material.product_id.startsWith('sub-') &&
-            !material.product_id.startsWith('IMP-') &&
-            !material.product_id.includes('-')) {
+            !material.product_id.startsWith('IMP-')) {
           validProductId = material.product_id;
         }
 

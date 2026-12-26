@@ -3,9 +3,10 @@
  * @description API pour envoyer un BL par email (envoi manuel)
  *              Suivi de livraison: chaque courriel remis à Resend est journalisé dans `email_sends`
  *              (lib/services/email-log.js) avec son identifiant Resend; réponse `email_send`.
- * @version 1.6.0
- * @date 2026-12-22
+ * @version 1.6.1
+ * @date 2026-12-26
  * @changelog
+ *   1.6.1 - FIX « Sans description » sur le PDF: fiche produit relue par product_id OU product_code
  *   1.6.0 - FIX: la mise à jour « sent » écrivait des colonnes qui N'EXISTENT PAS dans delivery_notes en
  *           production (email_sent_at, email_sent_to, email_message_id, auto_send_success: déclarées dans
  *           la migration 20260212 mais absentes de la base) → UPDATE refusé en silence, BL resté « pending_send »
@@ -74,11 +75,12 @@ export async function POST(request, { params }) {
     // Enrichir les matériaux
     if (!fetchError && deliveryNote && deliveryNote.materials) {
       for (let material of deliveryNote.materials) {
-        if (material.product_id) {
+        const lookupCode = material.product_id || material.product_code;
+        if (lookupCode) {
           const { data: product } = await supabaseAdmin
             .from('products')
             .select('*')
-            .eq('product_id', material.product_id)
+            .eq('product_id', lookupCode)
             .single();
 
           if (product) {
