@@ -574,7 +574,7 @@ lib/services/client-signature.js    → Gestion signatures (BT + BL)
 lib/services/delivery-note-finalize.js → Finalisation d'un BL (stock, suivi BA, backorder, courriel) partagée signature / expédition sans signature
 lib/services/statement-data.js      → État de compte à une date donnée (as_of), partagé écran/PDF/courriel
 lib/services/aging-report.js        → Âge des comptes clients à une date (mêmes soldes que l'état de compte via invoiceBalanceAsOf(), client payeur, tranches) — tests: npm test
-lib/services/aging-pdf.js           → Âge des comptes: PDF sommaire (TOTAUX + %) et détail (une page par client), constructeurs purs client/serveur
+lib/services/aging-pdf.js           → Âge des comptes: PDF sommaire (TOTAUX + %) et détail (« tous les détails » = sommaire en 1re page puis une page par client; un client seul = sans sommaire), constructeurs purs client/serveur
 lib/utils/agingBuckets.js           → Âge des comptes: tranches (base date de facture = Acomba, ou échéance = relevé), pur, testé
 lib/utils/agingCsv.js               → Âge des comptes: CSV sommaire/détail (Excel fr-CA: « ; », virgule décimale, BOM), pur, testé
 lib/services/daily-purchase-report.js → Rapport quotidien des achats (HTML courriel Gmail mobile + desktop, alertes 🔴/🟠 en texte, date du Québec) — tests: npm test
@@ -1862,6 +1862,10 @@ RESEND_WEBHOOK_SECRET         # Signing secret du webhook Resend (whsec_…, Das
       1 558,56 au courant)
     - **Règles:** tout solde « à une date » passe par `invoiceBalanceAsOf()` (jamais `amount_paid` ni `status` seuls);
       les tranches viennent de `lib/utils/agingBuckets.js` (ne pas recoder dans un composant)
+    - **Amélioration (2026-12-29, demande de Martin):** « Imprimer tous les détails » commence par le **sommaire de
+      tous les clients** (page 1, identique au PDF sommaire: même fonction `drawSummary()`), puis une page par client.
+      `aging-pdf.js` v1.1.0 (`buildAgingDetailDoc(report, logo, { withSummary: true })`), `AgingReport.js` v1.1.0.
+      Le PDF sommaire seul, le PDF d'un client et la pièce jointe du backup ne changent pas
     - **Étape 2 (2026-12-21, après accord de Martin):** `app/api/cron/backup/route.ts` v3.9.0 — le courriel de
       sauvegarde quotidien joint aussi `age-des-comptes-<date>.pdf` (sommaire) et `age-des-comptes-details-<date>.csv`
       (une ligne par facture ouverte), à la date du backup, base date de facture, mêmes destinataires. Mode « au

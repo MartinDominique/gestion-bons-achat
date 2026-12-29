@@ -3641,6 +3641,9 @@ comme gabarit de présentation). Lecture seule: aucune migration, aucun changeme
 - [x] `lib/utils/agingCsv.js` + `agingCsv.test.js` (6 tests) — CSV sommaire / détail
 - [x] `lib/services/aging-report.js` + `aging-report.test.js` (3 tests, base simulée, égalité avec `buildStatement()`)
 - [x] `lib/services/aging-pdf.js` — PDF sommaire (TOTAUX + %) et détail (une page par client)
+- [x] **2026-12-29 (Martin):** « Imprimer tous les détails » = sommaire de tous les clients en 1re page (même dessin
+  que le PDF sommaire, `drawSummary()`), puis une page par client. `aging-pdf.js` v1.1.0 (option `withSummary`),
+  `AgingReport.js` v1.1.0. Rapport sommaire seul, PDF d'un client et backup inchangés
 - [x] `app/api/reports/aging/route.js` — GET `?as_of=&basis=`
 - [x] `components/invoices/AgingReport.js` — écran (desktop tableau / tablette-cellulaire cartes, 44 px, mode sombre)
 - [x] `components/invoices/InvoiceManager.js` v2.11.0 — 5e onglet « Âge des comptes »
@@ -3778,4 +3781,4 @@ dans une autre app (facture rebondie affichée « livrée »). Deux causes à v�
 
 ---
 
-*Document genere le 2026-02-05, mis a jour le 2026-12-22 par Claude AI*
+*Document genere le 2026-02-05, mis a jour le 2026-12-29 par Claude AI*

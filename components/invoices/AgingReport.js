@@ -7,13 +7,16 @@
  *                par tranche, trié par solde décroissant; clic sur la ligne = détail du client
  *              - Détail par client: une ligne par facture ouverte (date, numéro, réf., échéance,
  *                montant, payé, solde, jours, tranche) + tableau des tranches
- *              - PDF sommaire, PDF « tous les détails » (une page par client), PDF d'un client,
- *                CSV sommaire et CSV détail (format Excel fr-CA) — tout côté client
+ *              - PDF sommaire, PDF « tous les détails » (sommaire en 1re page, puis une page par
+ *                client), PDF d'un client, CSV sommaire et CSV détail (format Excel fr-CA) — tout
+ *                côté client
  *              - Données: GET /api/reports/aging (lib/services/aging-report.js, mêmes soldes que
  *                l'état de compte). Desktop: tableaux; tablette/cellulaire: cartes, 44 px
- * @version 1.0.0
- * @date 2026-12-21
+ * @version 1.1.0
+ * @date 2026-12-29
  * @changelog
+ *   1.1.0 - « Imprimer tous les détails »: le sommaire de tous les clients en première page, puis une
+ *           page par client (withSummary). PDF sommaire et PDF d'un client inchangés
  *   1.0.0 - Version initiale
  */
 
@@ -140,8 +143,8 @@ export default function AgingReport() {
 
   const pdfAllDetails = () => withBusy('pdf-details', async () => {
     const logo = await loadLogoBase64Client().catch(() => null);
-    buildAgingDetailDoc(report, logo).save(`Age-des-comptes-details_${fileStamp}.pdf`);
-    setNotice(`PDF des détails téléchargé (${report.clients.length} client${report.clients.length > 1 ? 's' : ''}, une page par client)`);
+    buildAgingDetailDoc(report, logo, { withSummary: true }).save(`Age-des-comptes-details_${fileStamp}.pdf`);
+    setNotice(`PDF des détails téléchargé (sommaire en 1re page, puis ${report.clients.length} client${report.clients.length > 1 ? 's' : ''}, une page par client)`);
   });
 
   const pdfOneClient = (c) => withBusy(`pdf-${c.id}`, async () => {
